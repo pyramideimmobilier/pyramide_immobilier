@@ -282,6 +282,15 @@ function periodBounds(period: AgencyPlan["period"], now: Date) {
   return { $gte: boundary(start), $lt: boundary(end) };
 }
 
+// Per-agent client lists show at most 10 clients, with a link to the full filtered clients page.
+const AGENT_CLIENT_PREVIEW = 10;
+function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; moreHref?: string } {
+  return {
+    records: records.slice(0, AGENT_CLIENT_PREVIEW),
+    ...(records.length > AGENT_CLIENT_PREVIEW ? { moreHref: "/dashboard/clients?agentId=" + String(agentId) } : {}),
+  };
+}
+
 export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
@@ -783,7 +792,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       answer: summary,
       groups: agents.map((agent) => {
         const matching = clients.flatMap((client, index) => String(client.assignedAgent) === String(agent._id) ? [rows[index]] : []);
-        return { label: name(agent), count: matching.length, records: plan.count ? [] : matching };
+        return { label: name(agent), count: matching.length, ...agentClientPreview(agent._id, plan.count ? [] : matching) };
       }),
     };
   }
@@ -849,7 +858,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     answer: `${clients.length} · ${label} · ${say("Par agent", "By agent", "حسب الوكيل", "Par agent")} · ${period}`,
     groups: agents.sort((a, b) => name(a).localeCompare(name(b))).map((agent) => {
       const rows = clientsByAgent.get(String(agent._id)) ?? [];
-      return { label: name(agent), count: rows.length, records: plan.count ? [] : rows.map(rowFor) };
+      return { label: name(agent), count: rows.length, ...agentClientPreview(agent._id, plan.count ? [] : rows.map(rowFor)) };
     }),
   };
 }

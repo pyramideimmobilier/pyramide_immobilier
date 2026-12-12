@@ -19,7 +19,7 @@ export type AssistantMessage = {
   creationContext?: CreationDraft | null;
   pipelineContext?: PipelineContext | null;
   proposals?: VisitProposal[];
-  groups?: { label: string; count: number; records: { label: string; detail?: string; href?: string }[] }[];
+  groups?: { label: string; count: number; records: { label: string; detail?: string; href?: string }[]; moreHref?: string }[];
   records?: { label: string; detail?: string; href?: string; clientId?: string }[];
 };
 
