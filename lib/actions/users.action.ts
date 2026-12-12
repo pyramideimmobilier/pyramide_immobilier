@@ -310,13 +310,14 @@ export async function updateUser(
     await dbConnect();
 
     // If email is being updated, check for duplicates
-    if (data.email) {
-      const existingUser = await User.findOne({
-        email: data.email.toLowerCase(),
-        _id: { $ne: id },
-      });
+    const newEmail = data.email?.trim().toLowerCase();
+    if (newEmail) {
+      const [existingUser, existingLogin] = await Promise.all([
+        User.findOne({ email: newEmail, _id: { $ne: id } }),
+        Account.findOne({ provider: "credentials", providerAccountId: newEmail, userId: { $ne: id } }),
+      ]);
 
-      if (existingUser) {
+      if (existingUser || existingLogin) {
         return {
           success: false,
           error: { message: "Cette adresse email est déjà utilisée" },
@@ -326,6 +327,7 @@ export async function updateUser(
     }
 
     const updateData: Record<string, unknown> = { ...data };
+    if (newEmail) updateData.email = newEmail;
 
     // Update name if firstname or lastname is changed
     if (data.firstname || data.lastname) {
@@ -347,6 +349,15 @@ export async function updateUser(
         error: { message: "Utilisateur introuvable" },
         status: 404,
       };
+    }
+
+    // Sign-in looks up the password login by email, so move it to the new email.
+    // The password is unchanged: the user signs in with the new email and the same password.
+    if (newEmail) {
+      await Account.updateMany(
+        { userId: id, provider: "credentials" },
+        { $set: { providerAccountId: newEmail } }
+      );
     }
 
     revalidatePath("/dashboard/users");
