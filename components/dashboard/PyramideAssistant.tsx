@@ -24,7 +24,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
   const plural = (count: number | null | undefined) => (count ?? 0) > 1 ? "s" : "";
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const { role, briefing, activeId, threads, pending, loading, error, send } = useAssistant();
+  const { role, briefing, activeId, threads, pending, sendingQuestion, loading, error, send } = useAssistant();
   const suggestions = isElevatedRole(role) ? agencySuggestions : role === "VIEWER"
     ? [["Biens de l’agence", "Montre-moi les biens de l’agence."]]
     : role === "ASSISTANT" ? [
@@ -52,12 +52,14 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
     } else if (log) {
       log.scrollTop = 0;
     }
-  }, [messages, submitted]);
+  }, [messages, submitted, sendingQuestion]);
 
   async function ask(value: string) {
     if (!value.trim() || pending || loading) return;
     setSubmitted(true);
-    if (await send(value, conversationId)) setQuestion("");
+    // Clear the field at once like a messaging app; give the text back if sending fails.
+    setQuestion("");
+    if (!await send(value, conversationId)) setQuestion((current) => current || value);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -78,7 +80,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
         {actions}
       </header>
       <div ref={conversation} role="log" aria-label="Conversation" tabIndex={0} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
-        {!messages?.length && !loading && (
+        {!messages?.length && !loading && !sendingQuestion && (
           <div className="space-y-3 rounded-xl border p-3 text-sm">
             {briefing && isElevatedRole(role) ? (
               <>
@@ -120,7 +122,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
           </div>
         )}
         {messages?.map((message, index) => (
-          <div key={index} ref={index === messages.length - 1 ? latestExchange : undefined} className="space-y-2 text-sm last:min-h-full">
+          <div key={index} ref={index === messages.length - 1 && !sendingQuestion ? latestExchange : undefined} className="space-y-2 text-sm last:min-h-full">
             <p dir="auto" className="ml-auto w-fit max-w-full break-words rounded-xl bg-muted px-4 py-2">{message.question}</p>
             <div className="rounded-xl border p-3">
               <p dir="auto" className="whitespace-pre-line break-words">{formatLegacyPlurals(message.answer)}</p>
@@ -155,7 +157,16 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
             </div>
           </div>
         ))}
-        {pending && <p className="text-sm text-muted-foreground">Traitement en cours…</p>}
+        {sendingQuestion ? (
+          <div ref={latestExchange} className="space-y-2 text-sm last:min-h-full">
+            <p dir="auto" className="ml-auto w-fit max-w-full break-words rounded-xl bg-muted px-4 py-2">{sendingQuestion}</p>
+            <div role="status" aria-label="L’assistant écrit…" className="flex w-fit items-center gap-1 rounded-xl border px-4 py-3">
+              {[0, 150, 300].map((delay) => (
+                <span key={delay} aria-hidden className="size-2 animate-bounce rounded-full bg-muted-foreground/70" style={{ animationDelay: `${delay}ms` }} />
+              ))}
+            </div>
+          </div>
+        ) : pending && <p className="text-sm text-muted-foreground">Traitement en cours…</p>}
       </div>
       {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
       {!submitted && !messages?.length && (
