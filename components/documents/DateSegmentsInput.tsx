@@ -94,14 +94,14 @@ export function DateSegmentsInput({ value, onChange, onBlur, invalid, label, id 
         }
       }}
       className={cn(
-        "border-input dark:bg-input/30 flex h-9 w-full min-w-0 cursor-text items-center rounded-sm border bg-transparent px-3 shadow-xs transition-[color,box-shadow]",
+        "border-input dark:bg-input/30 flex h-9 w-full min-w-0 cursor-text items-center overflow-hidden rounded-sm border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] md:text-sm",
         "focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
         invalid && "border-destructive ring-destructive/20 dark:ring-destructive/40",
       )}
     >
       {SEGMENTS.map((segment, index) => (
         <span key={segment.key} className="flex items-center">
-          {index > 0 && <span data-separator aria-hidden className="px-1.5 text-muted-foreground">-</span>}
+          {index > 0 && <span data-separator aria-hidden className="px-1 text-muted-foreground">-</span>}
           <input
             ref={(element) => { refs.current[index] = element; }}
             id={index === 0 ? id : undefined}
@@ -118,8 +118,8 @@ export function DateSegmentsInput({ value, onChange, onBlur, invalid, label, id 
             autoComplete="off"
             maxLength={segment.length}
             className={cn(
-              "bg-transparent p-0 text-center text-base tabular-nums outline-none placeholder:text-muted-foreground/60 md:text-sm",
-              segment.length === 4 ? "w-[4.5ch]" : "w-[2.6ch]",
+              "h-full min-w-0 bg-transparent p-0 text-center text-[length:inherit] leading-none tabular-nums outline-none placeholder:text-muted-foreground",
+              segment.length === 4 ? "w-[2.9em]" : "w-[2.1em]",
             )}
           />
         </span>
