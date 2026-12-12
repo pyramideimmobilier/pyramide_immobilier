@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -47,6 +47,9 @@ interface DocumentGenerationFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   prefillData?: Record<string, string>;
+  /** Client and property chosen in advance (link prepared by the AI assistant). */
+  initialClientId?: string;
+  initialListingId?: string;
 }
 
 const CLIENT_QUALITY: Record<string, string> = {
@@ -58,6 +61,14 @@ const CLIENT_QUALITY: Record<string, string> = {
 };
 // For these mandates the client is the owner of the property: choosing the property can fill the client.
 const OWNER_MANDATES = new Set(["mandat-vente", "mandat-mise-en-location"]);
+// Which properties each model may pick: rental mandates show rentals only, sale and purchase mandates
+// show properties for sale only; the bon de visite shows them all.
+const LISTING_STATUSES: Record<string, string[]> = {
+  "mandat-mise-en-location": ["En Location", "Loué"],
+  "mandat-recherche-location": ["En Location", "Loué"],
+  "mandat-vente": ["En Vente", "Vendu"],
+  "mandat-achat": ["En Vente", "Vendu"],
+};
 
 const formatAmount = (amount: number, currency = "DZD") =>
   `${new Intl.NumberFormat("fr-DZ").format(amount)} ${currency === "DZD" ? "DA" : currency}`;
@@ -67,6 +78,8 @@ export function DocumentGenerationForm({
   open,
   onOpenChange,
   prefillData = {},
+  initialClientId,
+  initialListingId,
 }: DocumentGenerationFormProps) {
   const [isPending, startTransition] = useTransition();
   const [generatedDoc, setGeneratedDoc] = useState<GenerateDocumentResult | null>(null);
@@ -166,8 +179,8 @@ export function DocumentGenerationForm({
     const l = result.data;
     const rooms = l.features?.roomCount ? ` ${l.features.layoutNotation || "F"}${l.features.roomCount}` : "";
     const price = typeof l.price === "number" && l.price > 0 ? formatAmount(l.price) : l.priceLabel || "";
+    // The property's internal reference is not written in the documents (the register keeps it).
     const designation = [
-      l.referenceCode ? `Réf. ${l.referenceCode}` : "",
       l.title,
       l.features?.area ? `${l.features.area} m²` : "",
       typeof l.features?.etage === "number" ? `étage ${l.features.etage}` : "",
@@ -186,6 +199,22 @@ export function DocumentGenerationForm({
       if (owner) await handleClientSelect(owner.value);
     }
   };
+
+  // Client / property chosen in advance: select them once the lists are loaded.
+  const presetDone = useRef(false);
+  useEffect(() => {
+    if (!open || presetDone.current || isLoadingData) return;
+    const client = initialClientId && clients.find((c) => c.value === initialClientId);
+    const listing = initialListingId && listings.find((l) => l.value === initialListingId);
+    if ((initialClientId && !client) || (initialListingId && !listing)) return;
+    presetDone.current = true;
+    void (async () => {
+      // Property first: for a sale or rental mandate it may fill its owner, which the chosen client then replaces.
+      if (listing) await handleListingSelect(listing.value);
+      if (client) await handleClientSelect(client.value);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isLoadingData, clients, listings, initialClientId, initialListingId]);
 
   const onSubmit = (data: FormValues) => {
     startTransition(async () => {
@@ -276,7 +305,7 @@ export function DocumentGenerationForm({
         <FormItem key={variable.key}>
           <FormLabel>Choisir un bien (facultatif)</FormLabel>
           <Combobox
-            options={listings.map((listing) => ({
+            options={listings.filter((listing) => !LISTING_STATUSES[template.id] || LISTING_STATUSES[template.id].includes(listing.status ?? "")).map((listing) => ({
               value: listing.value,
               label: listing.label,
               searchableText: [listing.referenceCode, listing.label, listing.address].filter(Boolean).join(" "),

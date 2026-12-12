@@ -10,7 +10,7 @@ import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
 import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
 import { Client, DocumentCounter, GeneratedDocument, Listing } from "@/models";
-import { isElevatedRole } from "@/constants/values";
+import { canSeeDocumentRegister } from "@/constants/values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
 
@@ -61,6 +61,7 @@ export interface ListingOption extends SelectOption {
   address?: string;
   type?: string;
   referenceCode?: string;
+  status?: string;
 }
 
 /**
@@ -119,7 +120,7 @@ export async function fetchListingsForSelect(): Promise<
     await dbConnect();
 
     const listings = await Listing.find({ status: { $ne: "ARCHIVED" } })
-      .select("title location.address propertyType referenceCode")
+      .select("title location.address propertyType referenceCode status")
       .sort({ referenceCode: 1 })
       .lean();
 
@@ -129,6 +130,7 @@ export async function fetchListingsForSelect(): Promise<
       address: listing.location?.address || "",
       type: listing.propertyType,
       referenceCode: listing.referenceCode,
+      status: listing.status,
     }));
 
     return { success: true, data: options };
@@ -430,10 +432,10 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
   try {
     const user = await getUserBySessionEmail();
     if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    if (!canSeeDocumentRegister(user.data.role)) return { success: false, error: { message: "Le registre est réservé au gérant." }, status: 403 };
     await dbConnect();
     const search = filters.search?.trim();
     const rows = await GeneratedDocument.find({
-      ...(isElevatedRole(user.data.role) ? {} : { createdBy: user.data._id }),
       ...(filters.templateId ? { templateId: filters.templateId } : {}),
       ...(search ? { $or: ["number", "values.MANDATE_NUMBER", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
     }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date; values?: Record<string, string> }>>();

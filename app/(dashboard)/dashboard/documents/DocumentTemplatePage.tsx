@@ -1,31 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileDown, FileSignature, FileText, History, Home, type LucideIcon } from "lucide-react";
 import { DOCUMENT_TEMPLATES, DocumentTemplate } from "@/lib/documents/template-config";
+import { cn } from "@/lib/utils";
 import { DocumentGenerationForm } from "@/components/documents/DocumentGenerationForm";
 
 const ICONS: Record<string, LucideIcon> = { FileSignature, Home, FileText };
 
-// The agency has 5 models: they are all shown at once, with no filter or search.
-export default function DocumentTemplatesPage() {
+// Filter bar by kind of document; more kinds will be added later.
+const FILTERS: Array<{ id: string; label: string; categories?: DocumentTemplate["category"][] }> = [
+  { id: "all", label: "Tous" },
+  { id: "mandats", label: "Mandats", categories: ["contract"] },
+  { id: "visites", label: "Bons de visite", categories: ["visit"] },
+  { id: "autres", label: "Autres", categories: ["attestation", "form", "receipt"] },
+];
+
+export default function DocumentTemplatesPage({ canSeeRegister }: { canSeeRegister: boolean }) {
   const [selectedTemplate, setSelectedTemplate] = useState<DocumentTemplate | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [filter, setFilter] = useState("all");
+  const searchParams = useSearchParams();
+  const preset = { clientId: searchParams.get("client") ?? undefined, listingId: searchParams.get("bien") ?? undefined };
+
+  // /dashboard/documents?modele=mandat-vente&client=…&bien=… opens that model with the client and property chosen
+  // (links prepared by the AI assistant).
+  useEffect(() => {
+    const template = DOCUMENT_TEMPLATES.find((item) => item.id === searchParams.get("modele"));
+    if (template) { setSelectedTemplate(template); setDialogOpen(true); }
+  }, [searchParams]);
+
+  const filters = FILTERS.filter((item) => !item.categories || DOCUMENT_TEMPLATES.some((template) => item.categories!.includes(template.category)));
+  const categories = FILTERS.find((item) => item.id === filter)?.categories;
+  const shown = DOCUMENT_TEMPLATES.filter((template) => !categories || categories.includes(template.category));
 
   return (
     <div className="container mx-auto space-y-6 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="sr-only">Documents</h1>
-        <Button asChild variant="outline">
-          <Link href="/dashboard/documents/history"><History className="mr-2 h-4 w-4" />Registre</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Type de document">
+          {filters.map((item) => (
+            <button key={item.id} type="button" role="tab" aria-selected={filter === item.id} onClick={() => setFilter(item.id)}
+              className={cn("rounded-full border px-3 py-1.5 text-sm transition-colors hover:bg-muted",
+                filter === item.id && "border-primary bg-primary text-primary-foreground hover:bg-primary/90")}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {canSeeRegister && (
+          <Button asChild variant="outline">
+            <Link href="/dashboard/documents/history"><History className="mr-2 h-4 w-4" />Registre</Link>
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {DOCUMENT_TEMPLATES.map((template) => {
+        {shown.map((template) => {
           const Icon = ICONS[template.icon] || FileText;
           return (
             <Card key={template.id} className="flex flex-col justify-between transition-shadow hover:shadow-lg">
@@ -45,7 +79,9 @@ export default function DocumentTemplatesPage() {
       </div>
 
       {selectedTemplate && (
-        <DocumentGenerationForm template={selectedTemplate} open={dialogOpen} onOpenChange={setDialogOpen} />
+        <DocumentGenerationForm key={selectedTemplate.id} template={selectedTemplate} open={dialogOpen} onOpenChange={setDialogOpen}
+          initialClientId={selectedTemplate.id === searchParams.get("modele") ? preset.clientId : undefined}
+          initialListingId={selectedTemplate.id === searchParams.get("modele") ? preset.listingId : undefined} />
       )}
     </div>
   );
