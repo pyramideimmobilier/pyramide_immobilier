@@ -790,7 +790,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       clientId: String(client._id),
     }));
     const summary = `${label}\n${scope} · ${clients.length} ${say(pluralize(clients.length, "client"), pluralize(clients.length, "client", "clients", "en"), "زبون", pluralize(clients.length, "client"))}`;
-    if (!plan.groupByAgent) return { answer: summary, records: plan.count ? [] : rows };
+    if (!plan.groupByAgent) return employee && !plan.count ? { answer: summary, ...agentClientPreview(employee._id, rows) } : { answer: summary, records: plan.count ? [] : rows };
     return {
       answer: summary,
       groups: agents.map((agent) => {
@@ -848,7 +848,11 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       clientContextId: String(client._id),
     };
   }
-  if (!plan.groupByAgent) return report(label, clients.map(rowFor));
+  if (!plan.groupByAgent) {
+    // One agent's clients: show 10, then "Voir tous" opens the Clients page filtered on that agent.
+    const all = clients.map(rowFor);
+    return employee && !plan.count ? { ...report(label, all), ...agentClientPreview(employee._id, all) } : report(label, all);
+  }
 
   const clientsByAgent = new Map<string, ClientRow[]>();
   for (const client of clients) {

@@ -132,6 +132,11 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
               {message.visitMessage && <AssistantVisitMessage draft={message.visitMessage} />}
               {!!message.proposals?.length && <div className="mt-3 space-y-3">{message.proposals.map((proposal) => <AssistantVisitProposal key={proposal.proposalId} proposal={proposal} />)}</div>}
               {!!message.records?.length && <ResultList records={message.records} />}
+              {message.moreHref && (
+                <Link className="mt-2 inline-block text-sm font-medium underline underline-offset-4" href={message.moreHref}>
+                  Voir tous
+                </Link>
+              )}
               {!!message.groups?.length && (
                 <div className="mt-2 space-y-3">
                   {message.groups.map((group, index) => (
@@ -140,7 +145,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
                       {!!group.records.length && <ResultList records={group.records} />}
                       {group.moreHref && (
                         <Link href={group.moreHref} className="mt-2 inline-block text-sm font-medium underline underline-offset-4">
-                          {"Voir plus (" + (group.count - group.records.length) + ")"}
+                          Voir tous ({group.count})
                         </Link>
                       )}
                     </section>

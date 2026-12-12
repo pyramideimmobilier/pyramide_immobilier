@@ -14,6 +14,7 @@ export type Reply = {
   interpretation?: "ai";
   verifiedReport?: boolean;
   records?: ResultRow[];
+  moreHref?: string;
   proposals?: VisitProposal[];
   visitMessage?: VisitMessageDraft;
   groups?: { label: string; count: number; records: ResultRow[]; moreHref?: string }[];

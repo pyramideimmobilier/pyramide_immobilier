@@ -93,6 +93,7 @@ export async function POST(request: Request) {
           ...("groups" in result && result.groups ? { groups: result.groups } : {}),
           ...("creationContext" in result ? { creationContext: result.creationContext } : {}),
           ...("records" in result && result.records ? { records: result.records } : {}),
+          ...("moreHref" in result && typeof result.moreHref === "string" ? { moreHref: result.moreHref } : {}),
           verifiedReport: "verifiedReport" in result && result.verifiedReport === true,
         });
         historySaved = true;

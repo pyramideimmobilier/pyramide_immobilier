@@ -21,6 +21,7 @@ export type AssistantMessage = {
   proposals?: VisitProposal[];
   groups?: { label: string; count: number; records: { label: string; detail?: string; href?: string }[]; moreHref?: string }[];
   records?: { label: string; detail?: string; href?: string; clientId?: string }[];
+  moreHref?: string;
 };
 
 type Conversation = {
@@ -147,8 +148,8 @@ export async function readConversations(owner: string) {
     ...thread,
     title: thread.customTitle ? thread.title : compactConversationTitle(thread.title),
     pinned: Boolean(thread.pinned),
-    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups }) =>
-      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups })),
+    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref }) =>
+      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref })),
   }));
 }
 
