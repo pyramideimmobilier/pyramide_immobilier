@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
 import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
-import { DocumentTemplate, TemplateVariable, formatError, maskDate, todayForDocuments } from "@/lib/documents/template-config";
+import { DocumentTemplate, TemplateVariable, DATE_SLOTS, formatError, maskDate, todayForDocuments } from "@/lib/documents/template-config";
 import {
   generateDocument,
   GenerateDocumentResult,
@@ -303,8 +303,16 @@ export function DocumentGenerationForm({
             <FormControl>
               {variable.format === "date" ? (
                 // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
-                <Input {...field} value={field.value || ""} placeholder="JJ-MM-AAAA" inputMode="numeric" autoComplete="off" maxLength={10}
-                  onChange={(event) => field.onChange(maskDate(event.target.value, field.value || ""))} />
+                // The slots __-__-____ stay visible behind the text and fill in as digits are typed.
+                <div className="relative">
+                  <Input {...field} value={field.value || ""} aria-label={`${variable.label} (JJ-MM-AAAA)`} inputMode="numeric" autoComplete="off" maxLength={10}
+                    className="font-mono tracking-wider"
+                    onChange={(event) => field.onChange(maskDate(event.target.value, field.value || ""))} />
+                  <span aria-hidden className="pointer-events-none absolute inset-y-0 left-[13px] z-10 flex items-center whitespace-pre font-mono text-base tracking-wider md:text-sm">
+                    <span className="invisible">{field.value || ""}</span>
+                    <span className="text-muted-foreground">{DATE_SLOTS.slice((field.value || "").length)}</span>
+                  </span>
+                </div>
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />

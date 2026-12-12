@@ -84,13 +84,18 @@ function dateDigitFits(digits: string, digit: string): boolean {
 /**
  * Formats what is typed into JJ-MM-AAAA: only digits are kept, a digit that cannot make a real date
  * is ignored, and the dashes appear by themselves ("12" -> "12-", "1203" -> "12-03-").
- * When the person is erasing (the value got shorter), no dash is added, so backspace goes over it.
+ * Backspace erases digits only: the dash before them goes with them.
  */
+/** The blank slots shown behind a date field: "12-0" -> "12-0_-____". */
+export const DATE_SLOTS = "__-__-____";
+
 export function maskDate(value: string, previous = ""): string {
   let digits = "";
   for (const digit of value.replace(/\D/g, "")) if (dateDigitFits(digits, digit)) digits += digit;
-  const text = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join("-");
   const erasing = value.length < previous.length;
+  // Backspace right after a dash erases the digit before it (the dashes always stay on screen).
+  if (erasing && previous.endsWith("-") && value === previous.slice(0, -1)) digits = digits.slice(0, -1);
+  const text = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join("-");
   return !erasing && (digits.length === 2 || digits.length === 4) ? `${text}-` : text;
 }
 
