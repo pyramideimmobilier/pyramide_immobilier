@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
 import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
-import { DocumentTemplate, TemplateVariable, DATE_SLOTS, formatError, maskDate, todayForDocuments } from "@/lib/documents/template-config";
+import { DocumentTemplate, TemplateVariable, formatError, todayForDocuments } from "@/lib/documents/template-config";
 import {
   generateDocument,
   GenerateDocumentResult,
@@ -38,6 +38,7 @@ import {
   ListingOption,
 } from "@/lib/actions/document.action";
 import { Combobox } from "@/components/ui/combobox";
+import { DateSegmentsInput } from "@/components/documents/DateSegmentsInput";
 
 type FormValues = Record<string, string>;
 
@@ -297,22 +298,14 @@ export function DocumentGenerationForm({
         key={variable.key}
         control={form.control}
         name={variable.key}
-        render={({ field }) => (
+        render={({ field, fieldState }) => (
           <FormItem>
             <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
             <FormControl>
               {variable.format === "date" ? (
-                // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
-                // The slots __-__-____ stay visible behind the text and fill in as digits are typed.
-                <div className="relative">
-                  <Input {...field} value={field.value || ""} aria-label={`${variable.label} (JJ-MM-AAAA)`} inputMode="numeric" autoComplete="off" maxLength={10}
-                    className="font-mono tracking-wider"
-                    onChange={(event) => field.onChange(maskDate(event.target.value, field.value || ""))} />
-                  <span aria-hidden className="pointer-events-none absolute inset-y-0 left-[13px] z-10 flex items-center whitespace-pre font-mono text-base tracking-wider md:text-sm">
-                    <span className="invisible">{field.value || ""}</span>
-                    <span className="text-muted-foreground">{DATE_SLOTS.slice((field.value || "").length)}</span>
-                  </span>
-                </div>
+                // Three boxes JJ - MM - AAAA; the value stays "JJ-MM-AAAA".
+                <DateSegmentsInput value={field.value || ""} onChange={field.onChange} onBlur={field.onBlur}
+                  invalid={Boolean(fieldState.error)} label={variable.label} />
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
