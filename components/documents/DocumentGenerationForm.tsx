@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
 import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
 import { DocumentTemplate, TemplateVariable, formatError, maskDate, todayForDocuments } from "@/lib/documents/template-config";
@@ -76,7 +75,6 @@ export function DocumentGenerationForm({
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [selectedListingId, setSelectedListingId] = useState<string>("");
   // "pick": choose an existing client and fill from the CRM; "manual": type everything, no client record.
-  const [clientMode, setClientMode] = useState<"pick" | "manual">("pick");
   const today = todayForDocuments();
 
   const needsClients = template.variables.some((v) => v.type === "client");
@@ -182,7 +180,7 @@ export function DocumentGenerationForm({
       mandateNumber: l.mandateNumber,
     });
     // The owner of the property is the client of a sale or rental mandate.
-    if (OWNER_MANDATES.has(template.id) && clientMode === "pick" && !selectedClientId && l.sellerClientReference) {
+    if (OWNER_MANDATES.has(template.id) && !selectedClientId && l.sellerClientReference) {
       const owner = clients.find((c) => c.referenceCode === l.sellerClientReference);
       if (owner) await handleClientSelect(owner.value);
     }
@@ -245,7 +243,6 @@ export function DocumentGenerationForm({
     setGeneratedDoc(null);
     setSelectedClientId("");
     setSelectedListingId("");
-    setClientMode("pick");
     onOpenChange(false);
   };
 
@@ -254,7 +251,7 @@ export function DocumentGenerationForm({
     if (variable.type === "client") {
       return (
         <FormItem key={variable.key}>
-          <FormLabel>Choisir un client</FormLabel>
+          <FormLabel>Choisir un client (facultatif)</FormLabel>
           <Combobox
             options={clients.map((client) => ({
               value: client.value,
@@ -269,7 +266,7 @@ export function DocumentGenerationForm({
             emptyText="Aucun client trouvé"
             className="min-w-0"
           />
-          <FormDescription className="text-xs">Les champs se remplissent avec toutes les informations de sa fiche.</FormDescription>
+          <FormDescription className="text-xs">Les champs se remplissent avec sa fiche. Sinon, saisissez-les ci-dessous.</FormDescription>
         </FormItem>
       );
     }
@@ -325,8 +322,8 @@ export function DocumentGenerationForm({
 
   const fieldsOf = (section: TemplateVariable["section"]) => template.variables.filter((v) => v.section === section);
   const propertyFields = fieldsOf("property");
-  // In manual mode the client picker disappears and every client field is typed.
-  const clientFields = fieldsOf("client").filter((v) => !(clientMode === "manual" && v.type === "client"));
+  // The client picker is optional: it fills the fields below, which can always be typed or changed.
+  const clientFields = fieldsOf("client");
   const documentFields = fieldsOf("document").filter((v) => !v.hidden);
 
   return (
@@ -358,15 +355,6 @@ export function DocumentGenerationForm({
                   <h3 id="doc-client" className="flex items-center gap-2 text-sm font-semibold">
                     <UserRound className="h-4 w-4" /> Client
                   </h3>
-                  <div role="radiogroup" aria-label="Informations du client" className="grid grid-cols-2 gap-1 rounded-lg border p-1">
-                    {([["pick", "Choisir un client"], ["manual", "Saisir les informations"]] as const).map(([mode, label]) => (
-                      <button key={mode} type="button" role="radio" aria-checked={clientMode === mode}
-                        onClick={() => { setClientMode(mode); if (mode === "manual") setSelectedClientId(""); }}
-                        className={cn("rounded-md px-3 py-2 text-sm font-medium transition-colors", clientMode === mode ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
                   {clientFields.map(renderField)}
                 </section>
               </div>

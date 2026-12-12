@@ -8,7 +8,7 @@ import dbConnect from "@/lib/mongoose";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
-import { SIGN_PLACE } from "../documents/agency-model-templates";
+import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
 import { Client, DocumentCounter, GeneratedDocument, Listing } from "@/models";
 import { isElevatedRole } from "@/constants/values";
 
@@ -323,7 +323,7 @@ export async function generateDocument(
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
       // Every document is signed in Oran.
-      const rawValue = variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : data[variable.key];
+      const rawValue = variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
