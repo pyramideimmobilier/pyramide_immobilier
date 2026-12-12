@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
 import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
-import { DocumentTemplate, TemplateVariable, formatError, todayForDocuments } from "@/lib/documents/template-config";
+import { DocumentTemplate, TemplateVariable, formatError, maskDate, todayForDocuments } from "@/lib/documents/template-config";
 import {
   generateDocument,
   GenerateDocumentResult,
@@ -38,7 +38,6 @@ import {
   ListingOption,
 } from "@/lib/actions/document.action";
 import { Combobox } from "@/components/ui/combobox";
-import { DateSegmentsInput } from "@/components/documents/DateSegmentsInput";
 
 type FormValues = Record<string, string>;
 
@@ -352,14 +351,14 @@ export function DocumentGenerationForm({
         key={variable.key}
         control={form.control}
         name={variable.key}
-        render={({ field, fieldState }) => (
+        render={({ field }) => (
           <FormItem>
             <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
             <FormControl>
               {variable.format === "date" ? (
-                // Three boxes JJ - MM - AAAA; the value stays "JJ-MM-AAAA".
-                <DateSegmentsInput value={field.value || ""} onChange={field.onChange} onBlur={field.onBlur}
-                  invalid={Boolean(fieldState.error)} label={variable.label} />
+                // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
+                <Input {...field} value={field.value || ""} placeholder="JJ-MM-AAAA" inputMode="numeric" autoComplete="off" maxLength={10}
+                  onChange={(event) => field.onChange(maskDate(event.target.value, field.value || ""))} />
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
