@@ -8,6 +8,7 @@ import { draftAssistantClientMessage } from "@/lib/assistant-client-message";
 import { reviewAssistantArchive } from "@/lib/assistant-archive-review";
 import { archiveAssistantListing } from "@/lib/assistant-listing-actions";
 import { archiveAssistantClient } from "@/lib/assistant-client-actions";
+import { followUpWindowStart } from "@/lib/assistant-followup-window";
 import { inactivityInput, inactivityWindow, unfollowedClientStages } from "@/lib/assistant-inactivity";
 import { answerDashboardQuestion } from "@/lib/assistant-dashboard";
 import { askModel, AssistantUnavailable } from "@/lib/assistant-model";
@@ -588,7 +589,9 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       : undefined;
     const filter = { ...agentFilter, ...dateFilter(when), ...state(statuses),
       ...(relatedClients ? { client: { $in: relatedClients.map((client) => client._id) } } : {}),
-      ...(plan.intent === "visits" && plan.status === "SCHEDULED" && !date ? { scheduledAt: { $gte: new Date() } } : {}) };
+      ...(plan.intent === "visits" && plan.status === "SCHEDULED" && !date ? { scheduledAt: { $gte: new Date() } } : {}),
+      // Relances: only the last 3 months, even when an older period is requested.
+      ...(plan.intent === "followups" ? { $and: [{ [when]: { $gte: followUpWindowStart() } }] } : {}) };
     const visitSummary = (total: number) => {
       if (!personal) return `${period} · ${total} ${plan.intent === "visits" ? pluralize(total, say("visite", "visit", "زيارة", "visite"), say("visites", "visits", "زيارات", "visites"), plan.language === "en" ? "en" : "fr") : label.toLocaleLowerCase()}`;
       const header = say("Votre planning", "Your schedule", "جدولك", "Planning ta3ek");
