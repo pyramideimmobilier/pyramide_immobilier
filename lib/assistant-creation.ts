@@ -166,6 +166,14 @@ export async function createFromAssistant(
     answer: copy("Il me faut encore", "I still need", "أحتاج أيضًا إلى", "Mazal khasni") + "\n" +
       [...new Set(paths)].map((path) => `• ${labels[path]?.[index] ?? copy(`une valeur valide pour « ${path} »`, `a valid value for "${path}"`, `قيمة صحيحة لـ «${path}»`, `valeur valide l « ${path} »`)}`).join("\n"),
     creationContext,
+    // Quick answers shown as buttons on the creation card.
+    creationCard: {
+      title: intent === "create_client" ? "Nouveau client" : intent === "create_listing" ? "Nouveau bien" : "Nouvelle résidence",
+      choices: intent === "create_client" && paths.includes("type")
+        ? [["Acheteur", "Acheteur"], ["Vendeur", "Vendeur"], ["Locataire", "Locataire"], ["Investisseur", "Investisseur"]].map(([label, prompt]) => ({ label, prompt }))
+        : [],
+      cancelPrompt: "Annule cette création",
+    },
   });
   const invalid = (error: z.ZodError) => missing(error.issues.map((issue) => issue.path.join(".")));
   const failure = (message?: string) => ({ answer: message || copy("L’enregistrement a échoué. Réessayez.", "Could not save the record. Try again.", "تعذر الحفظ. حاول مجددًا.", "Ma tsajlech. 3awed jarrab."), creationContext });
