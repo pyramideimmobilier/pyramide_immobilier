@@ -21,10 +21,9 @@ export async function askModel(system: string, input: object, json = true, schem
   if (!key) throw new AssistantUnavailable("configuration");
   const url = openAI ? "https://api.openai.com/v1/chat/completions" : "https://api.groq.com/openai/v1/chat/completions";
   const model = openAI ? process.env.OPENAI_MODEL || "gpt-4.1-mini" : process.env.GROQ_MODEL || "openai/gpt-oss-120b";
-  // gpt-oss models think before answering. GROQ_REASONING_EFFORT=low answers faster, but in local tests
-  // it misread "les clients de <agent>" (whole agency instead of the agent), so medium stays the default.
-  const effort = process.env.GROQ_REASONING_EFFORT || "medium";
-  const reasoning = !openAI && /gpt-oss/i.test(model) && ["low", "medium", "high"].includes(effort) ? { reasoning_effort: effort, include_reasoning: false } : {};
+  // The Groq request is unchanged unless GROQ_REASONING_EFFORT is set explicitly (low, medium or high).
+  const effort = process.env.GROQ_REASONING_EFFORT;
+  const reasoning = !openAI && effort && /gpt-oss/i.test(model) && ["low", "medium", "high"].includes(effort) ? { reasoning_effort: effort, include_reasoning: false } : {};
   const started = Date.now();
   const body = JSON.stringify({
     model,
