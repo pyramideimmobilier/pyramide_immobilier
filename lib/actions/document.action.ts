@@ -7,8 +7,8 @@ import Docxtemplater from "docxtemplater";
 import dbConnect from "@/lib/mongoose";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
-import { getTemplateById } from "../documents/template-config";
-import { Client, DocumentCounter, GeneratedDocument, Listing, User } from "@/models";
+import { getTemplateById, todayForDocuments } from "../documents/template-config";
+import { Client, DocumentCounter, GeneratedDocument, Listing } from "@/models";
 import { isElevatedRole } from "@/constants/values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
@@ -60,10 +60,6 @@ export interface ListingOption extends SelectOption {
   address?: string;
   type?: string;
   referenceCode?: string;
-}
-
-export interface AgentOption extends SelectOption {
-  email?: string;
 }
 
 /**
@@ -141,43 +137,6 @@ export async function fetchListingsForSelect(): Promise<
 }
 
 /**
- * Fetch agents for select dropdown
- */
-export async function fetchAgentsForSelect(): Promise<
-  ActionResponse<AgentOption[]>
-> {
-  try {
-    const user = await getUserBySessionEmail();
-    if (!user?.data) {
-      return {
-        success: false,
-        error: { message: "Non autorisé" },
-        status: 401,
-      };
-    }
-
-    await dbConnect();
-
-    const agents = await User.find({
-      role: { $in: ["ADMIN", "MANAGER", "AGENT"] },
-    })
-      .select("firstname lastname email")
-      .sort({ firstname: 1 })
-      .lean();
-
-    const options: AgentOption[] = agents.map((agent) => ({
-      value: (agent._id as string).toString(),
-      label: `${agent.firstname} ${agent.lastname}`,
-      email: agent.email,
-    }));
-
-    return { success: true, data: options };
-  } catch (error) {
-    return handleError(error) as ErrorResponse;
-  }
-}
-
-/**
  * Fetch client details by reference code for autofill
  */
 export async function fetchClientByReferenceCode(
@@ -196,7 +155,7 @@ export async function fetchClientByReferenceCode(
     await dbConnect();
 
     const client = await Client.findOne({ referenceCode })
-      .select("firstName lastName phone email address city referenceCode type preferredLocation")
+      .select("firstName lastName phone phone2 email address city referenceCode type preferredLocation budgetMin budgetMax priceCurrency wantedPropertyType wantedLayoutNotation rooms wantedArea")
       .lean();
 
     if (!client) {
@@ -216,9 +175,16 @@ export async function fetchClientByReferenceCode(
 /**
  * Fetch listing details by reference code for autofill
  */
+export type ListingForDocument = Listing & {
+  /** The owner recorded for the listing, to fill the client side of a sale or rental mandate. */
+  sellerClientReference?: string;
+  /** Number of the last mandate issued for this listing, for the bon de visite. */
+  mandateNumber?: string;
+};
+
 export async function fetchListingByReferenceCode(
   referenceCode: string
-): Promise<ActionResponse<Listing>> {
+): Promise<ActionResponse<ListingForDocument>> {
   try {
     const user = await getUserBySessionEmail();
     if (!user?.data) {
@@ -233,9 +199,10 @@ export async function fetchListingByReferenceCode(
 
     const listing = await Listing.findOne({ referenceCode })
       .select(
-        "title referenceCode location.address location.city location.district propertyType propertyTypeCustom price priceLabel status features description"
+        "title referenceCode location.address location.city location.district propertyType propertyTypeCustom price priceLabel status features description sellerClient"
       )
-      .lean();
+      .populate({ path: "sellerClient", select: "referenceCode" })
+      .lean<Listing & { _id: unknown; sellerClient?: { referenceCode?: string } | null }>();
 
     if (!listing) {
       return {
@@ -245,7 +212,32 @@ export async function fetchListingByReferenceCode(
       };
     }
 
-    return { success: true, data: JSON.parse(JSON.stringify(listing)) };
+    const lastMandate = await GeneratedDocument.findOne({ listing: listing._id, number: { $exists: true } })
+      .sort({ createdAt: -1 }).select("number").lean<{ number?: string }>();
+    const { sellerClient, ...rest } = listing;
+    const data: ListingForDocument = {
+      ...(JSON.parse(JSON.stringify(rest)) as Listing),
+      sellerClientReference: sellerClient?.referenceCode,
+      mandateNumber: lastMandate?.number,
+    };
+    return { success: true, data };
+  } catch (error) {
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+/**
+ * Next mandate number, shown in the form as a preview. The real number is reserved only when the
+ * document is generated (atomic $inc), so two agents never get the same one.
+ */
+export async function fetchNextMandateNumber(): Promise<ActionResponse<string>> {
+  try {
+    const user = await getUserBySessionEmail();
+    if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    await dbConnect();
+    const year = new Date().getFullYear();
+    const counter = await DocumentCounter.findById(`MANDAT-${year}`).lean<{ sequence?: number }>();
+    return { success: true, data: `${String((counter?.sequence ?? 0) + 1).padStart(4, "0")}/${year}` };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }
@@ -320,20 +312,15 @@ export async function generateDocument(
 
     // 6. Prepare data for docxtemplater (convert placeholders to simple keys)
     const templateData: Record<string, string> = {};
+    const today = todayForDocuments();
     for (const variable of template.variables) {
-      const rawValue = data[variable.key];
+      // Document dates always come from the system clock, whatever the form sent.
+      const rawValue = variable.autoDate ? today : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
         // Keep the model's dotted blank so the printed form can still be filled by hand.
         formattedValue = variable.blank ?? "";
-      } else if (
-        variable.type === "date" &&
-        (rawValue instanceof Date || typeof rawValue === "string")
-      ) {
-        formattedValue = formatDate(rawValue);
-      } else if (variable.type === "number" && typeof rawValue === "number") {
-        formattedValue = formatNumber(rawValue);
       } else {
         formattedValue = String(rawValue);
       }
@@ -413,6 +400,7 @@ export async function generateDocument(
 export interface GeneratedDocumentRow {
   id: string;
   number?: string;
+  templateId: string;
   templateName: string;
   clientId?: string;
   clientName?: string;
@@ -434,11 +422,11 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
       ...(isElevatedRole(user.data.role) ? {} : { createdBy: user.data._id }),
       ...(filters.templateId ? { templateId: filters.templateId } : {}),
       ...(search ? { $or: ["number", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
-    }).sort({ createdAt: -1 }).limit(500).lean<Array<{ _id: unknown; number?: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date }>>();
+    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date }>>();
     return {
       success: true,
       data: rows.map((row) => ({
-        id: String(row._id), number: row.number, templateName: row.templateName,
+        id: String(row._id), number: row.number, templateId: row.templateId, templateName: row.templateName,
         clientId: row.client ? String(row.client) : undefined, clientName: row.clientName,
         listingLabel: row.listingLabel, createdByName: row.createdByName, createdAt: row.createdAt.toISOString(),
       })),
@@ -446,25 +434,6 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }
-}
-
-/**
- * Format date for French locale
- */
-function formatDate(date: string | Date): string {
-  const d = typeof date === "string" ? new Date(date) : date;
-  return d.toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
-/**
- * Format number with thousands separator
- */
-function formatNumber(num: number): string {
-  return num.toLocaleString("fr-FR");
 }
 
 /**

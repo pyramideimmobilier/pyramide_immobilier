@@ -5,7 +5,7 @@ import type { DocumentTemplate, TemplateVariable } from "./template-config";
 const field = (key: string, placeholder: string, label: string, blank: string, extra: Partial<TemplateVariable> = {}): TemplateVariable =>
   ({ key, placeholder: `{{${placeholder}}}`, label, type: "text", required: false, blank, ...extra });
 
-export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = [
+const MODELS: DocumentTemplate[] = [
   {
     id: "mandat-achat", name: "Mandat d’achat", filename: "MANDAT ACHAT.docx", description: "Mandat d’achat signé par le client acheteur",
     category: "contract", icon: "FileSignature", autoNumber: true,
@@ -30,7 +30,7 @@ export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = [
       field("propertyPrice", "PRICE", "Prix maximum", ".................................................................................................................................."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", "................."),
       field("signPlace", "SIGN_PLACE", "Fait à", ".........................."),
-      field("signDate", "SIGN_DATE", "Le (date)", ".............................."),
+      field("signDate", "SIGN_DATE", "Le (date)", "..............................", { autoDate: true }),
     ],
   },
   {
@@ -83,7 +83,7 @@ export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = [
       field("propertyPrice", "PRICE", "Loyer mensuel demandé", "..............................................."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", "................."),
       field("signPlace", "SIGN_PLACE", "Fait à", ".............................."),
-      field("signDate", "SIGN_DATE", "Le (date)", ".................................."),
+      field("signDate", "SIGN_DATE", "Le (date)", "..................................", { autoDate: true }),
     ],
   },
   {
@@ -91,7 +91,6 @@ export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = [
     category: "contract", icon: "FileSignature", autoNumber: true,
     variables: [
       { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
-      { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature, sa localisation et son prix" },
       field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
       field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
       field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "…"),
@@ -114,7 +113,8 @@ export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = [
     id: "bon-visite", name: "Bon de visite", filename: "BON DE VISITE PYRAMIDE.docx", description: "Bon de visite Pyramide Immobilier signé par le visiteur",
     category: "visit", icon: "Home",
     variables: [
-      field("clientFullName", "CLIENT_FULLNAME", "Client", "………………................", { type: "client" }),
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      field("clientFullName", "CLIENT_FULLNAME", "Nom et prénom du client", "………………................"),
       { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature, sa localisation et son prix" },
       field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "...................................................................................................."),
       field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "…………."),
@@ -122,12 +122,32 @@ export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = [
       field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "…………….."),
       field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "......................."),
       field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "........................"),
-      field("visitDate", "VISIT_DATE", "Date de la visite", ""),
+      field("visitDate", "VISIT_DATE", "Date de la visite", "", { autoDate: true }),
       field("visitVisitor", "VISIT_VISITOR", "Nom et prénom du visiteur", ""),
       field("propertyDesignationVisit", "VISIT_DESIGNATION", "Désignation du bien visité", ""),
       field("mandateNumber", "MANDATE_NUMBER", "N° du mandat visité", ".........."),
       field("signPlace", "SIGN_PLACE", "Fait à", ".............."),
-      field("signDate", "SIGN_DATE", "Le (date)", "............."),
+      field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true }),
     ],
   },
 ];
+
+// Left column: the property; right column: the client; below: the document itself (duration, place, date).
+const PROPERTY_KEYS = new Set(["listingPick", "mandateNumber"]);
+const DOCUMENT_KEYS = new Set(["mandateDuration", "signPlace", "signDate", "visitDate"]);
+const sectionOf = (key: string): TemplateVariable["section"] =>
+  PROPERTY_KEYS.has(key) || key.startsWith("property") ? "property" : DOCUMENT_KEYS.has(key) ? "document" : "client";
+
+const PROPERTY_TITLES: Record<string, string> = {
+  "mandat-achat": "Bien recherché",
+  "mandat-vente": "Bien à vendre",
+  "mandat-mise-en-location": "Bien à louer",
+  "mandat-recherche-location": "Bien recherché",
+  "bon-visite": "Bien visité",
+};
+
+export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = MODELS.map((template) => ({
+  ...template,
+  propertyTitle: PROPERTY_TITLES[template.id],
+  variables: template.variables.map((variable) => ({ ...variable, section: variable.section ?? sectionOf(variable.key) })),
+}));
