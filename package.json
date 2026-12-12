@@ -49,6 +49,8 @@
     "embla-carousel-react": "^8.6.0",
     "framer-motion": "^12.23.12",
     "googleapis": "^171.4.0",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^3.0.4",
     "jszip": "^3.10.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.542.0",

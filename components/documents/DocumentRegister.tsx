@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { printDocx } from "@/lib/documents/print-docx";
+import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
 import type { GeneratedDocumentRow } from "@/lib/actions/document.action";
 
 type Folder = { id: string; name: string };
@@ -19,6 +19,7 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
   const [active, setActive] = useState("all");
   const [query, setQuery] = useState("");
   const [printing, setPrinting] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -43,6 +44,21 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
       toast.error("Impossible d'imprimer ce document.");
     } finally {
       setPrinting(null);
+    }
+  };
+
+  // The register keeps the Word file as issued; it is downloaded as a PDF.
+  const handleDownload = async (row: GeneratedDocumentRow) => {
+    setDownloading(row.id);
+    try {
+      const response = await fetch(`/api/documents/${row.id}`);
+      if (!response.ok) throw new Error();
+      const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "document.docx");
+      downloadBlob(await docxToPdf(await response.blob()), name.replace(/\.docx$/i, "") + ".pdf");
+    } catch {
+      toast.error("Impossible de télécharger ce document.");
+    } finally {
+      setDownloading(null);
     }
   };
 
@@ -109,8 +125,8 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
                   <Button size="sm" variant="ghost" onClick={() => handlePrint(row)} disabled={printing === row.id}>
                     {printing === row.id ? <Loader2 className="mr-1 size-4 animate-spin" /> : <Printer className="mr-1 size-4" />}Imprimer
                   </Button>
-                  <Button asChild size="sm" variant="ghost">
-                    <a href={`/api/documents/${row.id}`} download><Download className="mr-1 size-4" />Télécharger</a>
+                  <Button size="sm" variant="ghost" onClick={() => void handleDownload(row)} disabled={downloading === row.id}>
+                    {downloading === row.id ? <Loader2 className="mr-1 size-4 animate-spin" /> : <Download className="mr-1 size-4" />}Télécharger (PDF)
                   </Button>
                 </td>
               </tr>

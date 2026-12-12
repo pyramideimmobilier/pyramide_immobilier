@@ -7,7 +7,8 @@ import Docxtemplater from "docxtemplater";
 import dbConnect from "@/lib/mongoose";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
-import { getTemplateById, todayForDocuments } from "../documents/template-config";
+import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
+import { SIGN_PLACE } from "../documents/agency-model-templates";
 import { Client, DocumentCounter, GeneratedDocument, Listing } from "@/models";
 import { isElevatedRole } from "@/constants/values";
 
@@ -289,6 +290,12 @@ export async function generateDocument(
       };
     }
 
+    // Dates JJ-MM-AAAA and the 18-digit ID card number are checked here too, whatever the form sent.
+    const badFormat = template.variables
+      .map((variable) => variable.format && typeof data[variable.key] === "string" ? formatError(variable.format, data[variable.key] as string) : null)
+      .find(Boolean);
+    if (badFormat) return { success: false, error: { message: badFormat }, status: 400 };
+
     // 3. Locate the model
     const templatesDir = path.join(process.cwd(), "public", "templates");
     const templatePath = path.join(templatesDir, template.filename);
@@ -315,7 +322,8 @@ export async function generateDocument(
     const today = todayForDocuments();
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
-      const rawValue = variable.autoDate ? today : data[variable.key];
+      // Every document is signed in Oran.
+      const rawValue = variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
@@ -353,8 +361,16 @@ export async function generateDocument(
       };
     }
 
+    // The agency's models print some text in blue: every text of the issued document is black.
+    // (Theme colours override the plain value in Word, so they are removed too. White text stays white.)
+    const zipOut = doc.getZip();
+    for (const name of Object.keys(zipOut.files).filter((file) => /^word\/(document|styles|header\d*|footer\d*)\.xml$/.test(file))) {
+      const xml = zipOut.file(name)!.asText();
+      zipOut.file(name, xml.replace(/<w:color\b[^>]*\/>/g, (tag) => /w:val="(FFFFFF|auto)"/i.test(tag) ? tag : '<w:color w:val="000000"/>'));
+    }
+
     // 8. Generate output file
-    const buffer = doc.getZip().generate({
+    const buffer = zipOut.generate({
       type: "nodebuffer",
       compression: "DEFLATE",
     });

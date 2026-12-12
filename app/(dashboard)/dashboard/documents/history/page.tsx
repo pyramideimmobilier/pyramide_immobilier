@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-import { SectionHeader } from "@/components/SectionHeader";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DocumentRegister } from "@/components/documents/DocumentRegister";
 import { fetchGeneratedDocuments } from "@/lib/actions/document.action";
@@ -15,11 +14,11 @@ export default async function DocumentHistoryPage() {
   const folders = DOCUMENT_TEMPLATES.map((template) => ({ id: template.id, name: template.name }));
 
   return (
-    <div className="container mx-auto space-y-6 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionHeader title="Registre des mandats et documents" subtitle="Les 5 modèles, avec chaque document généré, son numéro, le client et l'agent" />
-        <Button asChild variant="outline">
-          <Link href="/dashboard/documents"><ArrowLeft className="mr-2 size-4" />Modèles</Link>
+    <div className="container mx-auto space-y-6 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <h1 className="sr-only">Registre</h1>
+        <Button asChild>
+          <Link href="/dashboard/documents"><Plus className="mr-2 size-4" />Ajouter un mandat</Link>
         </Button>
       </div>
 

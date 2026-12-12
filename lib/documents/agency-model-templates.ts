@@ -2,8 +2,15 @@
 // dotted blank of the original; an empty field prints the original dots again.
 import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
+// Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "date", clientIdDate: "date", clientIdNumber: "cni" };
+// Every document is signed in Oran; mandates run for 3 months unless changed.
+const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
+export const SIGN_PLACE = "Oran";
+
 const field = (key: string, placeholder: string, label: string, blank: string, extra: Partial<TemplateVariable> = {}): TemplateVariable =>
-  ({ key, placeholder: `{{${placeholder}}}`, label, type: "text", required: false, blank, ...extra });
+  ({ key, placeholder: `{{${placeholder}}}`, label, type: "text", required: !extra.hidden && !extra.autoDate, blank, ...extra,
+    ...(FORMATS[key] ? { format: FORMATS[key] } : {}), ...(DEFAULTS[key] !== undefined ? { defaultValue: DEFAULTS[key] } : {}) });
 
 const MODELS: DocumentTemplate[] = [
   {
@@ -29,8 +36,8 @@ const MODELS: DocumentTemplate[] = [
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "......................................................................................................................................"),
       field("propertyPrice", "PRICE", "Prix maximum", ".................................................................................................................................."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", "................."),
-      field("signPlace", "SIGN_PLACE", "Fait à", ".........................."),
-      field("signDate", "SIGN_DATE", "Le (date)", "..............................", { autoDate: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..........................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", "..............................", { autoDate: true, hidden: true }),
     ],
   },
   {
@@ -57,6 +64,8 @@ const MODELS: DocumentTemplate[] = [
       field("propertyPrice", "PRICE", "Prix de la vente", "........................................................."),
       field("propertyPriceMin", "PRICE_MIN", "Prix minimal", ".................................................................."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", "................."),
+      field("signPlace", "SIGN_PLACE", "Fait à", "...............................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", ".................................", { autoDate: true, hidden: true }),
     ],
   },
   {
@@ -82,8 +91,8 @@ const MODELS: DocumentTemplate[] = [
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
       field("propertyPrice", "PRICE", "Loyer mensuel demandé", "..............................................."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", "................."),
-      field("signPlace", "SIGN_PLACE", "Fait à", ".............................."),
-      field("signDate", "SIGN_DATE", "Le (date)", "..................................", { autoDate: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..............................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", "..................................", { autoDate: true, hidden: true }),
     ],
   },
   {
@@ -107,6 +116,8 @@ const MODELS: DocumentTemplate[] = [
       field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", "................."),
+      field("signPlace", "SIGN_PLACE", "Fait à", "", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", "", { autoDate: true, hidden: true }),
     ],
   },
   {
@@ -122,12 +133,12 @@ const MODELS: DocumentTemplate[] = [
       field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "…………….."),
       field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "......................."),
       field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "........................"),
-      field("visitDate", "VISIT_DATE", "Date de la visite", "", { autoDate: true }),
+      field("visitDate", "VISIT_DATE", "Date de la visite", "", { autoDate: true, hidden: true }),
       field("visitVisitor", "VISIT_VISITOR", "Nom et prénom du visiteur", ""),
       field("propertyDesignationVisit", "VISIT_DESIGNATION", "Désignation du bien visité", ""),
-      field("mandateNumber", "MANDATE_NUMBER", "N° du mandat visité", ".........."),
-      field("signPlace", "SIGN_PLACE", "Fait à", ".............."),
-      field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true }),
+      field("mandateNumber", "MANDATE_NUMBER", "N° du mandat visité", "..........", { hidden: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..............", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true, hidden: true }),
     ],
   },
 ];

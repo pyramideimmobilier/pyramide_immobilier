@@ -25,9 +25,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Building2, CalendarCheck, Hash, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
-import { printDocx } from "@/lib/documents/print-docx";
-import { DocumentTemplate, TemplateVariable, todayForDocuments } from "@/lib/documents/template-config";
+import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
+import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
+import { DocumentTemplate, TemplateVariable, formatError, maskDate, todayForDocuments } from "@/lib/documents/template-config";
 import {
   generateDocument,
   GenerateDocumentResult,
@@ -35,7 +35,6 @@ import {
   fetchListingsForSelect,
   fetchClientByReferenceCode,
   fetchListingByReferenceCode,
-  fetchNextMandateNumber,
   ClientOption,
   ListingOption,
 } from "@/lib/actions/document.action";
@@ -78,14 +77,7 @@ export function DocumentGenerationForm({
   const [selectedListingId, setSelectedListingId] = useState<string>("");
   // "pick": choose an existing client and fill from the CRM; "manual": type everything, no client record.
   const [clientMode, setClientMode] = useState<"pick" | "manual">("pick");
-  const [nextNumber, setNextNumber] = useState<string>("");
   const today = todayForDocuments();
-
-  // Preview of the mandate number; the server reserves the real one when the document is generated.
-  useEffect(() => {
-    if (!open || !template.autoNumber) return;
-    void fetchNextMandateNumber().then((res) => { if (res.success && res.data) setNextNumber(res.data); });
-  }, [open, template.autoNumber]);
 
   const needsClients = template.variables.some((v) => v.type === "client");
   const needsListings = template.variables.some((v) => v.type === "listing");
@@ -104,7 +96,12 @@ export function DocumentGenerationForm({
       .finally(() => setIsLoadingData(false));
   }, [open, needsClients, needsListings]);
 
-  const schema = z.object(Object.fromEntries(template.variables.map((v) => [v.key, z.string()])));
+  // Every field shown is required; dates and the ID card number are checked as they are typed.
+  const schema = z.object(Object.fromEntries(template.variables.map((v) => [v.key,
+    v.type !== "text" || !v.required ? z.string() : z.string().trim().min(1, "Ce champ est obligatoire.").superRefine((value, ctx) => {
+      const message = v.format ? formatError(v.format, value) : null;
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    })])));
   const defaultValues: FormValues = Object.fromEntries(
     template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (typeof v.defaultValue === "string" ? v.defaultValue : "")]),
   );
@@ -219,14 +216,17 @@ export function DocumentGenerationForm({
     const bytes = Uint8Array.from(atob(generatedDoc!.docxBase64), (char) => char.charCodeAt(0));
     return new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   };
-  const handleDownload = () => {
+  const [downloading, setDownloading] = useState(false);
+  const handleDownload = async () => {
     if (!generatedDoc) return;
-    const url = URL.createObjectURL(docxBlob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${generatedDoc.filename}.docx`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDownloading(true);
+    try {
+      downloadBlob(await docxToPdf(docxBlob()), `${generatedDoc.filename}.pdf`);
+    } catch {
+      toast.error("Téléchargement impossible", { description: "Le PDF n’a pas pu être créé. Réessayez." });
+    } finally {
+      setDownloading(false);
+    }
   };
   const handlePrint = async () => {
     if (!generatedDoc) return;
@@ -234,7 +234,7 @@ export function DocumentGenerationForm({
     try {
       await printDocx(docxBlob());
     } catch {
-      toast.error("Impression impossible", { description: "Téléchargez le document Word et imprimez-le depuis Word." });
+      toast.error("Impression impossible", { description: "Téléchargez le PDF et imprimez-le." });
     } finally {
       setPrinting(false);
     }
@@ -250,6 +250,7 @@ export function DocumentGenerationForm({
   };
 
   const renderField = (variable: TemplateVariable) => {
+    if (variable.hidden) return null;
     if (variable.type === "client") {
       return (
         <FormItem key={variable.key}>
@@ -301,24 +302,20 @@ export function DocumentGenerationForm({
         name={variable.key}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>{variable.label}</FormLabel>
+            <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
             <FormControl>
-              {variable.key === "mandateNumber" ? (
-                <div className="relative">
-                  <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input value={field.value || ""} placeholder="Choisissez le bien visité" readOnly aria-readonly className="bg-muted pl-9" />
-                </div>
-              ) : variable.autoDate ? (
-                <div className="relative">
-                  <CalendarCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input value={today} readOnly aria-readonly className="bg-muted pl-9" />
-                </div>
+              {variable.format === "date" ? (
+                // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
+                <Input {...field} value={field.value || ""} placeholder="JJ-MM-AAAA" inputMode="numeric" autoComplete="off" maxLength={10}
+                  onChange={(event) => field.onChange(maskDate(event.target.value))} />
+              ) : variable.format === "cni" ? (
+                <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
+                  onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
               ) : (
                 <Input placeholder={variable.label} {...field} value={field.value || ""} />
               )}
             </FormControl>
-            {variable.key === "mandateNumber" && <FormDescription className="text-xs">Numéro du dernier mandat du bien choisi.</FormDescription>}
-            {variable.autoDate && <FormDescription className="text-xs">Date du jour, mise automatiquement.</FormDescription>}
+            {variable.format === "cni" && <FormDescription className="text-xs">{(field.value || "").length}/18 chiffres</FormDescription>}
             <FormMessage />
           </FormItem>
         )}
@@ -330,7 +327,7 @@ export function DocumentGenerationForm({
   const propertyFields = fieldsOf("property");
   // In manual mode the client picker disappears and every client field is typed.
   const clientFields = fieldsOf("client").filter((v) => !(clientMode === "manual" && v.type === "client"));
-  const documentFields = fieldsOf("document");
+  const documentFields = fieldsOf("document").filter((v) => !v.hidden);
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -347,7 +344,7 @@ export function DocumentGenerationForm({
           </div>
         ) : !generatedDoc ? (
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <form noValidate onSubmit={form.handleSubmit(onSubmit, () => toast.error("Formulaire incomplet", { description: "Remplissez les champs indiqués en rouge." }))} className="space-y-6">
               {/* Left: the property. Right: the client. Stacked on narrow screens. */}
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                 <section aria-labelledby="doc-property" className="min-w-0 space-y-4 rounded-lg border p-4">
@@ -374,22 +371,12 @@ export function DocumentGenerationForm({
                 </section>
               </div>
 
-              {(documentFields.length > 0 || template.autoNumber) && (
+              {documentFields.length > 0 && (
                 <section aria-labelledby="doc-document" className="rounded-lg border p-4">
                   <h3 id="doc-document" className="mb-4 flex items-center gap-2 text-sm font-semibold">
                     <FileText className="h-4 w-4" /> Document
                   </h3>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    {template.autoNumber && (
-                      <FormItem>
-                        <FormLabel>N° de mandat</FormLabel>
-                        <div className="relative">
-                          <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                          <Input value={nextNumber} readOnly aria-readonly className="bg-muted pl-9" placeholder="…" />
-                        </div>
-                        <FormDescription className="text-xs">Attribué automatiquement à la génération.</FormDescription>
-                      </FormItem>
-                    )}
                     {documentFields.map(renderField)}
                   </div>
                 </section>
@@ -420,9 +407,9 @@ export function DocumentGenerationForm({
                 {printing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
                 Imprimer
               </Button>
-              <Button className="flex-1" size="lg" variant="outline" onClick={handleDownload}>
-                <Download className="mr-2 h-4 w-4" />
-                Télécharger (Word)
+              <Button className="flex-1" size="lg" variant="outline" disabled={downloading} onClick={() => void handleDownload()}>
+                {downloading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                Télécharger (PDF)
               </Button>
             </div>
 

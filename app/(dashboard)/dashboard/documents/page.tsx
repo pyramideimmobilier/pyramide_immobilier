@@ -1,7 +1,7 @@
 import DocumentTemplatesPage from "./DocumentTemplatePage";
 
 export const metadata = {
-  title: "Documents Automatisés | Pyramide",
+  title: "Documents | Pyramide",
   description: "Générez vos documents immobiliers automatiquement",
 };
 
