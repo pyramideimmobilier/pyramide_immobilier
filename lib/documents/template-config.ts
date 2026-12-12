@@ -19,7 +19,7 @@ export interface TemplateVariable {
   /** Filled by the system (place, dates, mandate number): not shown in the form. */
   hidden?: boolean;
   /** Typed with a mask and checked: a date JJ-MM-AAAA, or a national ID card number of 18 digits. */
-  format?: "date" | "cni";
+  format?: "date" | "birthdate" | "cni";
 }
 
 export interface DocumentTemplate {
@@ -97,7 +97,7 @@ export function maskDate(value: string, previous = ""): string {
 export function formatError(format: TemplateVariable["format"], value: string): string | null {
   const text = value.trim();
   if (format === "cni") return /^\d{18}$/.test(text) ? null : "Le N° de la carte d’identité doit contenir exactement 18 chiffres.";
-  if (format === "date") {
+  if (format === "date" || format === "birthdate") {
     const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(text);
     if (!match) return "Saisissez la date au format JJ-MM-AAAA.";
     const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
@@ -106,6 +106,8 @@ export function formatError(format: TemplateVariable["format"], value: string): 
     if (day > daysInMonth(month, year)) return `Ce mois n’a que ${daysInMonth(month, year)} jours.`;
     if (year < 1900) return "L’année doit être 1900 ou après.";
     if (Date.UTC(year, month - 1, day) > Date.now()) return "La date ne peut pas être dans le futur.";
+    // The client signs the document: they must be of age (18 years).
+    if (format === "birthdate" && Date.UTC(year + 18, month - 1, day) > Date.now()) return "Le client doit être majeur (18 ans minimum).";
   }
   return null;
 }

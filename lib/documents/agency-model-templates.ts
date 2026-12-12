@@ -3,7 +3,7 @@
 import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
 // Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
-const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "date", clientIdDate: "date", clientIdNumber: "cni" };
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni" };
 // Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
 const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
 export const SIGN_PLACE = "Oran";
