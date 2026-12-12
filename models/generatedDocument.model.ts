@@ -12,6 +12,7 @@ export interface IGeneratedDocument {
   client?: Types.ObjectId;
   clientName?: string;
   listing?: Types.ObjectId;
+  listings?: Types.ObjectId[];
   listingLabel?: string;
   createdBy: Types.ObjectId;
   createdByName?: string;
@@ -30,6 +31,7 @@ const generatedDocumentSchema = new Schema<IGeneratedDocument>(
     client: { type: Schema.Types.ObjectId, ref: "Client", index: true },
     clientName: String,
     listing: { type: Schema.Types.ObjectId, ref: "Listing" },
+    listings: [{ type: Schema.Types.ObjectId, ref: "Listing" }],
     listingLabel: String,
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     createdByName: String,

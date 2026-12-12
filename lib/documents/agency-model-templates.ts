@@ -137,6 +137,8 @@ const MODELS: DocumentTemplate[] = [
       field("visitDate", "VISIT_DATE", "Date de la visite", "", { autoDate: true, hidden: true }),
       field("visitVisitor", "VISIT_VISITOR", "Nom et prénom du visiteur", ""),
       field("propertyDesignationVisit", "VISIT_DESIGNATION", "Désignation du bien visité", ""),
+      // One visit can cover up to 4 properties: rows 2 to 4 of the table (shown in the form only when added).
+      ...[2, 3, 4].map((n) => field(`propertyDesignationVisit${n}`, `VISIT_DESIGNATION_${n}`, `Bien visité n° ${n}`, "", { hidden: true })),
       field("mandateNumber", "MANDATE_NUMBER", "N° du mandat visité", "..........", { hidden: true }),
       field("signPlace", "SIGN_PLACE", "Fait à", "..............", { hidden: true }),
       field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true, hidden: true }),

@@ -30,7 +30,7 @@ import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assi
 
 import { prepareVisitProposals, proposalInput } from "@/lib/assistant-proposals";
 
-import { cancelAssistantVisit, confirmAssistantVisit, rescheduleAssistantVisit, reassignAssistantVisit, rescheduleVisitInput, type VisitContext } from "@/lib/assistant-visit-confirmation";
+import { bonDeVisiteHref, cancelAssistantVisit, confirmAssistantVisit, rescheduleAssistantVisit, reassignAssistantVisit, rescheduleVisitInput, type VisitContext } from "@/lib/assistant-visit-confirmation";
 
 const datasets = ["direct_message", "remember_note", "recall_notes", "personal_reminder", "sales_history", "client_message", "archive_requests", "approve_archive", "reject_archive", "pending_listings", "validate_listing", "reject_listing", "archive_client", "archive_listing", "clients", "hot", "unfollowed", "revenue", "listings", "visits", "followups", "negotiations", "employees", "activity", "tasks", "analytics", "property_match", "visit_proposal", "confirm_visit", "cancel_visit", "reschedule_visit", "reassign_visit", "visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal", "daily_briefing", "dashboard", ...creationIntents, "discard_creation", "restricted", "unsupported"] as const;
 const statuses = ["HOT", "WARM", "COLD", "ARCHIVED", "BUYER", "SELLER", "RENTER",
@@ -301,7 +301,7 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     && /^\s*(oui|ok|okay|yes|wah|ouais|d['’]accord|vas[- ]y|prepare[- ]le|prépare[- ]le|oui,? .*)\s*[.!]*\s*$/i.test(question)) {
     return {
       answer: "Voici le bon de visite prêt à compléter : vérifiez les champs obligatoires puis générez le document.",
-      records: [{ label: "Préparer le bon de visite", href: `/dashboard/documents?${new URLSearchParams({ modele: "bon-visite", client: visit.clientId, bien: visit.listingId, visite: visit.visitId })}` }],
+      records: [{ label: "Préparer le bon de visite", href: await bonDeVisiteHref(visit.clientId, visit.listingId, visit.visitId) }],
       visitContext: visit,
       conversationTitle: "Documents",
       interpretation: "ai" as const,
