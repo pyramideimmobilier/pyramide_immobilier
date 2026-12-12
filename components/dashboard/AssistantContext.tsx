@@ -6,7 +6,7 @@ import type { Role } from "@/constants/values";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-export type ResultRow = { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing"; reference?: string; price?: string; subtitle?: string };
+export type ResultRow = { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing" | "document"; documentId?: string; reference?: string; price?: string; subtitle?: string };
 
 export type Reply = {
   answer: string;

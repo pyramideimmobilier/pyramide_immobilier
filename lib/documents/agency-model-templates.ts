@@ -1,0 +1,165 @@
+// Generated from the agency's Word models (public/templates). Each placeholder replaces a
+// dotted blank of the original; an empty field prints the original dots again.
+import type { DocumentTemplate, TemplateVariable } from "./template-config";
+
+// Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "date", clientIdDate: "date", clientIdNumber: "cni" };
+// Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
+const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
+export const SIGN_PLACE = "Oran";
+export const MANDATE_DURATION = "3 mois";
+
+const field = (key: string, placeholder: string, label: string, blank: string, extra: Partial<TemplateVariable> = {}): TemplateVariable =>
+  ({ key, placeholder: `{{${placeholder}}}`, label, type: "text", required: !extra.hidden && !extra.autoDate, blank, ...extra,
+    ...(FORMATS[key] ? { format: FORMATS[key] } : {}), ...(DEFAULTS[key] !== undefined ? { defaultValue: DEFAULTS[key] } : {}) });
+
+const MODELS: DocumentTemplate[] = [
+  {
+    id: "mandat-achat", name: "Mandat d’achat", filename: "MANDAT ACHAT.docx", description: "Mandat d’achat signé par le client acheteur",
+    category: "contract", icon: "FileSignature", autoNumber: true,
+    variables: [
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature, sa localisation et son prix" },
+      field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
+      field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+      field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "........................................................"),
+      field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
+      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
+      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
+      field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
+      field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
+      field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
+      field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
+      field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
+      field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
+      field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "......................................................................................................................................."),
+      field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "....................................................................................................................................."),
+      field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "......................................................................................................................................"),
+      field("propertyPrice", "PRICE", "Prix maximum", ".................................................................................................................................."),
+      field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..........................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", "..............................", { autoDate: true, hidden: true }),
+    ],
+  },
+  {
+    id: "mandat-vente", name: "Mandat de vente", filename: "MANDAT VENTE.docx", description: "Mandat de vente signé par le propriétaire vendeur",
+    category: "contract", icon: "FileSignature", autoNumber: true,
+    variables: [
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature, sa localisation et son prix" },
+      field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
+      field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+      field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "........................................................"),
+      field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
+      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
+      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
+      field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
+      field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
+      field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
+      field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
+      field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
+      field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
+      field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
+      field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
+      field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
+      field("propertyPrice", "PRICE", "Prix de la vente", "........................................................."),
+      field("propertyPriceMin", "PRICE_MIN", "Prix minimal", ".................................................................."),
+      field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "...............................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", ".................................", { autoDate: true, hidden: true }),
+    ],
+  },
+  {
+    id: "mandat-mise-en-location", name: "Mandat de mise en location", filename: "MANDAT MISE EN LOCATION.docx", description: "Mandat de mise en location d’un bien immobilier",
+    category: "contract", icon: "FileSignature", autoNumber: true,
+    variables: [
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature, sa localisation et son prix" },
+      field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
+      field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+      field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "…....................................................."),
+      field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
+      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
+      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
+      field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
+      field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
+      field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………"),
+      field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "…………………"),
+      field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "…………"),
+      field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
+      field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
+      field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
+      field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
+      field("propertyPrice", "PRICE", "Loyer mensuel demandé", "..............................................."),
+      field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..............................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", "..................................", { autoDate: true, hidden: true }),
+    ],
+  },
+  {
+    id: "mandat-recherche-location", name: "Mandat de recherche de location", filename: "MANDAT RECHERCHE LOCATION.docx", description: "Mandat de recherche d’un bien à louer",
+    category: "contract", icon: "FileSignature", autoNumber: true,
+    variables: [
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
+      field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+      field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "…"),
+      field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
+      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
+      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
+      field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
+      field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
+      field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
+      field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
+      field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
+      field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
+      field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
+      field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
+      field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
+      field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", "", { autoDate: true, hidden: true }),
+    ],
+  },
+  {
+    id: "bon-visite", name: "Bon de visite", filename: "BON DE VISITE PYRAMIDE.docx", description: "Bon de visite Pyramide Immobilier signé par le visiteur",
+    category: "visit", icon: "Home",
+    variables: [
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      field("clientFullName", "CLIENT_FULLNAME", "Nom et prénom du client", "………………................"),
+      { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature, sa localisation et son prix" },
+      field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "...................................................................................................."),
+      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "…………."),
+      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "……………...."),
+      field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "…………….."),
+      field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "......................."),
+      field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "........................"),
+      field("visitDate", "VISIT_DATE", "Date de la visite", "", { autoDate: true, hidden: true }),
+      field("visitVisitor", "VISIT_VISITOR", "Nom et prénom du visiteur", ""),
+      field("propertyDesignationVisit", "VISIT_DESIGNATION", "Désignation du bien visité", ""),
+      field("mandateNumber", "MANDATE_NUMBER", "N° du mandat visité", "..........", { hidden: true }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..............", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true, hidden: true }),
+    ],
+  },
+];
+
+// Left column: the property; right column: the client; below: the document itself (duration, place, date).
+const PROPERTY_KEYS = new Set(["listingPick", "mandateNumber"]);
+const DOCUMENT_KEYS = new Set(["mandateDuration", "signPlace", "signDate", "visitDate"]);
+const sectionOf = (key: string): TemplateVariable["section"] =>
+  PROPERTY_KEYS.has(key) || key.startsWith("property") ? "property" : DOCUMENT_KEYS.has(key) ? "document" : "client";
+
+const PROPERTY_TITLES: Record<string, string> = {
+  "mandat-achat": "Bien recherché",
+  "mandat-vente": "Bien à vendre",
+  "mandat-mise-en-location": "Bien à louer",
+  "mandat-recherche-location": "Bien recherché",
+  "bon-visite": "Bien visité",
+};
+
+export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = MODELS.map((template) => ({
+  ...template,
+  propertyTitle: PROPERTY_TITLES[template.id],
+  variables: template.variables.map((variable) => ({ ...variable, section: variable.section ?? sectionOf(variable.key) })),
+}));

@@ -18,6 +18,9 @@ export const ELEVATED_ROLES = ["MANAGER", "ADMIN", "DEVELOPER"] as const;
 export const isElevatedRole = (role: string): boolean =>
   (ELEVATED_ROLES as readonly string[]).includes(role);
 
+// The register of mandates and documents is the gérant's (MANAGER); ADMIN and DEVELOPER keep full access.
+export const canSeeDocumentRegister = (role?: string): boolean => isElevatedRole(role ?? "");
+
 export const canManageAgentVisits = (role: string): boolean =>
   role === "AGENT" || isElevatedRole(role);
 
@@ -98,6 +101,8 @@ export const getLeadSourceLabel = (value?: string) =>
 
 export const routeTitles: Record<string, string> = {
   "/dashboard/assistant": "Assistant IA",
+  "/dashboard/documents": "Documents",
+  "/dashboard/documents/history": "Registre",
   // === Auth ===
   "/sign-in": "Connexion",
   "/sign-up": "Créer un compte",

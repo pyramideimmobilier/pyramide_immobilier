@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUp, Bell, ChevronRight, CalendarDays, Flame, House, Plus, Send, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { ArrowUp, Bell, ChevronRight, CalendarDays, Download, FileText, Flame, House, Loader2, Plus, Printer, Send, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 import { canUseAssistantOperations, isElevatedRole, ROLE_LABELS } from "@/constants/values";
 import { Button } from "@/components/ui/button";
 import { useAssistant, type Reply, type ResultRow } from "./AssistantContext";
@@ -206,6 +207,7 @@ function ResultList({ records, onSend, disabled }: { records: ResultRow[]; onSen
   return (
     <ul aria-label="Résultats du CRM" className="mt-2 divide-y divide-border/60">
       {records.map((record, index) => record.clientId ? <AssistantClientResult key={record.clientId} record={record} />
+        : record.kind === "document" && record.documentId ? <DocumentResult key={record.documentId} record={record} />
         : record.kind === "listing" ? <ListingCard key={index} record={record} onSend={onSend} disabled={disabled} /> : (
         <li key={index}>
           {record.href ? (
@@ -226,6 +228,47 @@ function ResultList({ records, onSend, disabled }: { records: ResultRow[]; onSen
         </li>
       ))}
     </ul>
+  );
+}
+
+// A document of the register: download it as a PDF or print it, as on the register page.
+function DocumentResult({ record }: { record: ResultRow }) {
+  const [busy, setBusy] = useState<"pdf" | "print" | null>(null);
+  const run = async (kind: "pdf" | "print") => {
+    setBusy(kind);
+    try {
+      const response = await fetch(`/api/documents/${record.documentId}`);
+      if (!response.ok) throw new Error();
+      const { docxToPdf, downloadBlob, printDocx } = await import("@/lib/documents/print-docx");
+      const file = await response.blob();
+      if (kind === "print") await printDocx(file);
+      else {
+        const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "document.docx");
+        downloadBlob(await docxToPdf(file), name.replace(/\.docx$/i, "") + ".pdf");
+      }
+    } catch {
+      toast.error(kind === "print" ? "Impossible d’imprimer ce document." : "Impossible de télécharger ce document.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5 font-medium"><FileText className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden />{record.label}</span>
+        {record.detail && <span className="block text-xs text-muted-foreground">{record.detail}</span>}
+      </span>
+      <span className="flex shrink-0 gap-1.5">
+        <button type="button" disabled={busy !== null} onClick={() => void run("pdf")}
+          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium hover:bg-muted disabled:opacity-50">
+          {busy === "pdf" ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Download className="size-3" strokeWidth={1.75} aria-hidden />}PDF
+        </button>
+        <button type="button" disabled={busy !== null} onClick={() => void run("print")}
+          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium hover:bg-muted disabled:opacity-50">
+          {busy === "print" ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Printer className="size-3" strokeWidth={1.75} aria-hidden />}Imprimer
+        </button>
+      </span>
+    </li>
   );
 }
 

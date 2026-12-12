@@ -1,0 +1,43 @@
+import { Schema, model, models, type Types } from "mongoose";
+
+// Traceability of every document generated from the agency's Word models.
+// The filled file is kept so it can be downloaded again exactly as it was issued.
+export interface IGeneratedDocument {
+  _id: Types.ObjectId;
+  number?: string;
+  templateId: string;
+  templateName: string;
+  filename: string;
+  file: Buffer;
+  client?: Types.ObjectId;
+  clientName?: string;
+  listing?: Types.ObjectId;
+  listingLabel?: string;
+  createdBy: Types.ObjectId;
+  createdByName?: string;
+  values: Record<string, string>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const generatedDocumentSchema = new Schema<IGeneratedDocument>(
+  {
+    number: { type: String, index: true },
+    templateId: { type: String, required: true, index: true },
+    templateName: { type: String, required: true },
+    filename: { type: String, required: true },
+    file: { type: Buffer, required: true, select: false },
+    client: { type: Schema.Types.ObjectId, ref: "Client", index: true },
+    clientName: String,
+    listing: { type: Schema.Types.ObjectId, ref: "Listing" },
+    listingLabel: String,
+    createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    createdByName: String,
+    values: { type: Schema.Types.Mixed, default: {} },
+  },
+  { timestamps: true },
+);
+generatedDocumentSchema.index({ createdAt: -1 });
+
+const GeneratedDocument = models.GeneratedDocument || model<IGeneratedDocument>("GeneratedDocument", generatedDocumentSchema);
+export default GeneratedDocument;

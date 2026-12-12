@@ -14,6 +14,7 @@ import { answerDashboardQuestion } from "@/lib/assistant-dashboard";
 import { askModel, AssistantUnavailable } from "@/lib/assistant-model";
 import { pluralize } from "@/lib/pluralize";
 export { AssistantUnavailable } from "@/lib/assistant-model";
+import { answerDocumentQuestion, isDocumentQuestion } from "@/lib/assistant-documents";
 import { dailyAssistantPlan } from "@/lib/assistant-briefing";
 import { pipelineInput, parsePipelineDetails, pipelineInstructions, runPipelineAction, type PipelineContext } from "@/lib/assistant-pipeline";
 import { canUseAssistantOperations } from "@/constants/values";
@@ -302,6 +303,11 @@ function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; 
 }
 
 export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
+  // Mandates, bons de visite and the register are answered by their own module (no pending creation draft).
+  if (!draft && isDocumentQuestion(question)) {
+    const documents = await answerDocumentQuestion(question, history, access);
+    if (documents) return { ...documents, conversationTitle: "Documents" };
+  }
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
   const explicitClientPhone = explicitPhoneIn(question);

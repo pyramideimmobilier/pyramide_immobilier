@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -23,245 +23,200 @@ import {
   FormDescription,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
-import { format } from "date-fns";
-import { fr } from "date-fns/locale";
-import { CalendarIcon, Download, FileText, Loader2 } from "lucide-react";
-import { DocumentTemplate } from "@/lib/documents/template-config";
+import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
+import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
+import { DocumentTemplate, TemplateVariable, formatError, todayForDocuments } from "@/lib/documents/template-config";
 import {
   generateDocument,
   GenerateDocumentResult,
   fetchClientsForSelect,
   fetchListingsForSelect,
-  fetchAgentsForSelect,
   fetchClientByReferenceCode,
   fetchListingByReferenceCode,
   ClientOption,
   ListingOption,
-  AgentOption,
 } from "@/lib/actions/document.action";
 import { Combobox } from "@/components/ui/combobox";
+import { DateSegmentsInput } from "@/components/documents/DateSegmentsInput";
 
-type FormFieldValue = string | number | boolean | Date | undefined;
+type FormValues = Record<string, string>;
 
 interface DocumentGenerationFormProps {
   template: DocumentTemplate;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  prefillData?: Record<string, FormFieldValue>;
+  prefillData?: Record<string, string>;
+  /** Client and property chosen in advance (link prepared by the AI assistant). */
+  initialClientId?: string;
+  initialListingId?: string;
 }
+
+const CLIENT_QUALITY: Record<string, string> = {
+  BUYER: "Acheteur",
+  SELLER: "Propriétaire vendeur",
+  RENTER: "Locataire",
+  INVESTOR: "Investisseur",
+  INTERMEDIARY: "Intermédiaire",
+};
+// For these mandates the client is the owner of the property: choosing the property can fill the client.
+const OWNER_MANDATES = new Set(["mandat-vente", "mandat-mise-en-location"]);
+// Which properties each model may pick: rental mandates show rentals only, sale and purchase mandates
+// show properties for sale only; the bon de visite shows them all.
+const LISTING_STATUSES: Record<string, string[]> = {
+  "mandat-mise-en-location": ["En Location", "Loué"],
+  "mandat-recherche-location": ["En Location", "Loué"],
+  "mandat-vente": ["En Vente", "Vendu"],
+  "mandat-achat": ["En Vente", "Vendu"],
+};
+
+const formatAmount = (amount: number, currency = "DZD") =>
+  `${new Intl.NumberFormat("fr-DZ").format(amount)} ${currency === "DZD" ? "DA" : currency}`;
 
 export function DocumentGenerationForm({
   template,
   open,
   onOpenChange,
   prefillData = {},
+  initialClientId,
+  initialListingId,
 }: DocumentGenerationFormProps) {
   const [isPending, startTransition] = useTransition();
-  const [generatedDoc, setGeneratedDoc] =
-    useState<GenerateDocumentResult | null>(null);
+  const [generatedDoc, setGeneratedDoc] = useState<GenerateDocumentResult | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [listings, setListings] = useState<ListingOption[]>([]);
-  const [agents, setAgents] = useState<AgentOption[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [selectedListingId, setSelectedListingId] = useState<string>("");
+  // "pick": choose an existing client and fill from the CRM; "manual": type everything, no client record.
+  const today = todayForDocuments();
 
-  // Check if template needs any entity data
   const needsClients = template.variables.some((v) => v.type === "client");
   const needsListings = template.variables.some((v) => v.type === "listing");
-  const needsAgents = template.variables.some((v) => v.type === "agent");
 
-  // Fetch data when dialog opens
   useEffect(() => {
-    if (open && (needsClients || needsListings || needsAgents)) {
-      setIsLoadingData(true);
-      Promise.all([
-        needsClients
-          ? fetchClientsForSelect()
-          : Promise.resolve({ success: true, data: [] }),
-        needsListings
-          ? fetchListingsForSelect()
-          : Promise.resolve({ success: true, data: [] }),
-        needsAgents
-          ? fetchAgentsForSelect()
-          : Promise.resolve({ success: true, data: [] }),
-      ])
-        .then(([clientsRes, listingsRes, agentsRes]) => {
-          if (clientsRes.success && clientsRes.data)
-            setClients(clientsRes.data);
-          if (listingsRes.success && listingsRes.data)
-            setListings(listingsRes.data);
-          if (agentsRes.success && agentsRes.data) setAgents(agentsRes.data);
-        })
-        .finally(() => setIsLoadingData(false));
-    }
-  }, [open, needsClients, needsListings, needsAgents]);
+    if (!open || (!needsClients && !needsListings)) return;
+    setIsLoadingData(true);
+    Promise.all([
+      needsClients ? fetchClientsForSelect() : Promise.resolve({ success: true, data: [] as ClientOption[] }),
+      needsListings ? fetchListingsForSelect() : Promise.resolve({ success: true, data: [] as ListingOption[] }),
+    ])
+      .then(([clientsRes, listingsRes]) => {
+        if (clientsRes.success && clientsRes.data) setClients(clientsRes.data);
+        if (listingsRes.success && listingsRes.data) setListings(listingsRes.data);
+      })
+      .finally(() => setIsLoadingData(false));
+  }, [open, needsClients, needsListings]);
 
-  // Build Zod schema dynamically from template variables
-  const buildSchema = () => {
-    const schemaFields: Record<string, z.ZodTypeAny> = {};
+  // Every field shown is required; dates and the ID card number are checked as they are typed.
+  const schema = z.object(Object.fromEntries(template.variables.map((v) => [v.key,
+    v.type !== "text" || !v.required ? z.string() : z.string().trim().min(1, "Ce champ est obligatoire.").superRefine((value, ctx) => {
+      const message = v.format ? formatError(v.format, value) : null;
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    })])));
+  const defaultValues: FormValues = Object.fromEntries(
+    template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (typeof v.defaultValue === "string" ? v.defaultValue : "")]),
+  );
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues });
 
+  // The dialog can be reused for another model: start from that model's own fields each time it opens.
+  useEffect(() => {
+    if (open) form.reset(defaultValues);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, template.id]);
+
+  // Writes every value we have into the fields of this template. Without overwrite, fields already typed are kept.
+  const fill = (values: Record<string, string | undefined>, overwrite = true) => {
     template.variables.forEach((variable) => {
-      let fieldSchema: z.ZodTypeAny;
-
-      switch (variable.type) {
-        case "number":
-          // Allow both number and empty string for optional number fields
-          fieldSchema = variable.required
-            ? z.number()
-            : z.union([z.number(), z.string().length(0)]).optional();
-          break;
-        case "date":
-          fieldSchema = variable.required ? z.date() : z.date().optional();
-          break;
-        case "textarea":
-        case "text":
-        case "client":
-        case "listing":
-        case "agent":
-        case "select":
-        default:
-          fieldSchema = variable.required
-            ? z.string().trim().min(1, `${variable.label} est obligatoire`)
-            : z.string();
-          break;
-      }
-
-      if (!variable.required && variable.type !== "number") {
-        fieldSchema = fieldSchema.optional();
-      }
-
-      schemaFields[variable.key] = fieldSchema;
+      const value = values[variable.key]?.trim();
+      if (!value || variable.autoDate) return;
+      if (!overwrite && form.getValues(variable.key)?.trim()) return;
+      form.setValue(variable.key, value, { shouldDirty: true });
     });
-
-    return z.object(schemaFields);
   };
 
-  // Build default values
-  const buildDefaultValues = () => {
-    const defaults: Record<string, FormFieldValue> = {};
-
-    template.variables.forEach((variable) => {
-      if (prefillData[variable.key] !== undefined) {
-        defaults[variable.key] = prefillData[variable.key];
-      } else if (variable.defaultValue !== undefined) {
-        defaults[variable.key] = variable.defaultValue;
-      } else if (variable.type === "date") {
-        // For optional date fields, use undefined but handle in the schema
-        defaults[variable.key] = variable.required ? new Date() : undefined;
-      } else if (variable.type === "number") {
-        defaults[variable.key] = variable.required ? 0 : "";
-      } else {
-        // Always use empty string for text, select, and other string-based fields
-        defaults[variable.key] = "";
-      }
-    });
-
-    return defaults;
-  };
-
-  const form = useForm({
-    resolver: zodResolver(buildSchema()),
-    defaultValues: buildDefaultValues(),
-  });
-
-  // Handle client selection and autofill
   const handleClientSelect = async (clientId: string) => {
     setSelectedClientId(clientId);
     const client = clients.find((c) => c.value === clientId);
     if (!client?.referenceCode) return;
-
-    // Fetch full client data
     const result = await fetchClientByReferenceCode(client.referenceCode);
-    if (result.success && result.data) {
-      const clientData = result.data;
-
-      // Autofill all client-related fields
-      template.variables.forEach((variable) => {
-        if (variable.key.toLowerCase().includes("client")) {
-          const key = variable.key.toLowerCase();
-          if (key.includes("name") || key.includes("nom")) {
-            form.setValue(
-              variable.key,
-              `${clientData.firstName} ${clientData.lastName}`
-            );
-          } else if (key.includes("phone") || key.includes("telephone")) {
-            form.setValue(variable.key, clientData.phone || "");
-          } else if (key.includes("email")) {
-            form.setValue(variable.key, clientData.email || "");
-          } else if (key.includes("address") || key.includes("adresse")) {
-            form.setValue(variable.key, clientData.city || "");
-          } else if (key.includes("city") || key.includes("ville")) {
-            form.setValue(variable.key, clientData.city || "");
-          }
-        }
-      });
+    if (!result.success || !result.data) return;
+    const c = result.data as Client & { address?: string };
+    const fullName = [c.lastName, c.firstName].filter(Boolean).join(" ");
+    // A newly chosen client replaces the previous one: clear what the previous client filled.
+    template.variables
+      .filter((v) => v.section === "client" && v.type === "text" && !v.autoDate)
+      .forEach((v) => form.setValue(v.key, ""));
+    fill({
+      clientLastName: c.lastName,
+      clientFirstName: c.firstName,
+      clientFullName: fullName,
+      visitVisitor: fullName,
+      clientPhone: [c.phone, c.phone2].filter(Boolean).join(" / "),
+      clientAddress: c.address || c.city,
+      clientWilaya: c.city,
+      clientQuality: CLIENT_QUALITY[c.type],
+    });
+    // For a search mandate the property column describes what the client looks for: take it from the client file.
+    if (template.propertyTitle === "Bien recherché") {
+      const layout = c.rooms ? ` ${c.wantedLayoutNotation || "F"}${c.rooms}` : "";
+      const budget = c.budgetMax || c.budgetMin;
+      fill({
+        propertyNature: `${c.wantedPropertyType || ""}${layout}`.trim(),
+        propertyLocation: c.preferredLocation || c.city,
+        propertyDesignation: c.wantedArea ? `Surface souhaitée : ${c.wantedArea} m²` : undefined,
+        propertyPrice: budget ? formatAmount(budget, c.priceCurrency) : undefined,
+      }, false);
     }
   };
 
-  // Handle listing selection and autofill
   const handleListingSelect = async (listingId: string) => {
     setSelectedListingId(listingId);
     const listing = listings.find((l) => l.value === listingId);
     if (!listing?.referenceCode) return;
-
-    // Fetch full listing data
     const result = await fetchListingByReferenceCode(listing.referenceCode);
-    if (result.success && result.data) {
-      const listingData = result.data;
-
-      // Autofill all listing-related fields
-      template.variables.forEach((variable) => {
-        if (
-          variable.key.toLowerCase().includes("listing") ||
-          variable.key.toLowerCase().includes("bien") ||
-          variable.key.toLowerCase().includes("property")
-        ) {
-          const key = variable.key.toLowerCase();
-          if (key.includes("title") || key.includes("titre")) {
-            form.setValue(variable.key, listingData.title || "");
-          } else if (key.includes("address") || key.includes("adresse")) {
-            form.setValue(variable.key, listingData.location?.address || "");
-          } else if (key.includes("city") || key.includes("ville")) {
-            form.setValue(variable.key, listingData.location?.city || "");
-          } else if (key.includes("type")) {
-            form.setValue(
-              variable.key,
-              listingData.propertyTypeCustom || listingData.propertyType || ""
-            );
-          } else if (key.includes("price") || key.includes("prix")) {
-            form.setValue(variable.key, listingData.price || 0);
-          } else if (key.includes("description")) {
-            form.setValue(variable.key, listingData.description || "");
-          } else if (key.includes("bedroom") || key.includes("chambre")) {
-            form.setValue(variable.key, listingData.features?.bedrooms || 0);
-          } else if (key.includes("bathroom") || key.includes("salle")) {
-            form.setValue(variable.key, listingData.features?.bathrooms || 0);
-          } else if (key.includes("area") || key.includes("surface")) {
-            form.setValue(variable.key, listingData.features?.area || 0);
-          }
-        }
-      });
+    if (!result.success || !result.data) return;
+    const l = result.data;
+    const rooms = l.features?.roomCount ? ` ${l.features.layoutNotation || "F"}${l.features.roomCount}` : "";
+    const price = typeof l.price === "number" && l.price > 0 ? formatAmount(l.price) : l.priceLabel || "";
+    // The property's internal reference is not written in the documents (the register keeps it).
+    const designation = [
+      l.title,
+      l.features?.area ? `${l.features.area} m²` : "",
+      typeof l.features?.etage === "number" ? `étage ${l.features.etage}` : "",
+    ].filter(Boolean).join(" · ");
+    fill({
+      propertyNature: `${l.propertyTypeCustom || l.propertyType || ""}${rooms}`.trim(),
+      propertyLocation: [l.location?.address, l.location?.district, l.location?.city].filter(Boolean).join(", "),
+      propertyDesignation: designation,
+      propertyDesignationVisit: designation,
+      propertyPrice: price,
+      mandateNumber: l.mandateNumber,
+    });
+    // The owner of the property is the client of a sale or rental mandate.
+    if (OWNER_MANDATES.has(template.id) && !selectedClientId && l.sellerClientReference) {
+      const owner = clients.find((c) => c.referenceCode === l.sellerClientReference);
+      if (owner) await handleClientSelect(owner.value);
     }
   };
 
-  const onSubmit = (data: Record<string, FormFieldValue>) => {
+  // Client / property chosen in advance: select them once the lists are loaded.
+  const presetDone = useRef(false);
+  useEffect(() => {
+    if (!open || presetDone.current || isLoadingData) return;
+    const client = initialClientId && clients.find((c) => c.value === initialClientId);
+    const listing = initialListingId && listings.find((l) => l.value === initialListingId);
+    if ((initialClientId && !client) || (initialListingId && !listing)) return;
+    presetDone.current = true;
+    void (async () => {
+      // Property first: for a sale or rental mandate it may fill its owner, which the chosen client then replaces.
+      if (listing) await handleListingSelect(listing.value);
+      if (client) await handleClientSelect(client.value);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isLoadingData, clients, listings, initialClientId, initialListingId]);
+
+  const onSubmit = (data: FormValues) => {
     startTransition(async () => {
       try {
         const result = await generateDocument({
@@ -270,44 +225,140 @@ export function DocumentGenerationForm({
           clientId: selectedClientId || undefined,
           listingId: selectedListingId || undefined,
         });
-
         if (!result.success || !result.data) {
-          toast.error("Erreur", {
-            description: result.error?.message || "Échec de la génération",
-          });
+          toast.error("Erreur", { description: result.error?.message || "Échec de la génération" });
           return;
         }
-
         setGeneratedDoc(result.data);
-        toast.success("Document généré", {
-          description: "Le document est prêt à être téléchargé",
-        });
+        toast.success("Document généré", { description: "Le document est prêt à être téléchargé" });
       } catch (error) {
         toast.error("Erreur", {
-          description:
-            error instanceof Error
-              ? error.message
-              : "Une erreur est survenue lors de la génération",
+          description: error instanceof Error ? error.message : "Une erreur est survenue lors de la génération",
         });
       }
     });
   };
 
+  const [printing, setPrinting] = useState(false);
+  const docxBlob = () => {
+    const bytes = Uint8Array.from(atob(generatedDoc!.docxBase64), (char) => char.charCodeAt(0));
+    return new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  };
+  const [downloading, setDownloading] = useState(false);
+  const handleDownload = async () => {
+    if (!generatedDoc) return;
+    setDownloading(true);
+    try {
+      downloadBlob(await docxToPdf(docxBlob()), `${generatedDoc.filename}.pdf`);
+    } catch {
+      toast.error("Téléchargement impossible", { description: "Le PDF n’a pas pu être créé. Réessayez." });
+    } finally {
+      setDownloading(false);
+    }
+  };
+  const handlePrint = async () => {
+    if (!generatedDoc) return;
+    setPrinting(true);
+    try {
+      await printDocx(docxBlob());
+    } catch {
+      toast.error("Impression impossible", { description: "Téléchargez le PDF et imprimez-le." });
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const handleClose = () => {
-    form.reset();
+    form.reset(defaultValues);
     setGeneratedDoc(null);
+    setSelectedClientId("");
+    setSelectedListingId("");
     onOpenChange(false);
   };
 
-  // Get selected entity label for display
-  const getAgentLabel = (agentId: string) => {
-    const agent = agents.find((a) => a.value === agentId);
-    return agent?.label || "";
+  const renderField = (variable: TemplateVariable) => {
+    if (variable.hidden) return null;
+    if (variable.type === "client") {
+      return (
+        <FormItem key={variable.key}>
+          <FormLabel>Choisir un client (facultatif)</FormLabel>
+          <Combobox
+            options={clients.map((client) => ({
+              value: client.value,
+              label: client.label,
+              searchableText: [client.referenceCode, client.label, client.phone].filter(Boolean).join(" "),
+              metadata: [client.referenceCode, client.phone].filter(Boolean).join(" • "),
+            }))}
+            value={selectedClientId}
+            onSelect={(id) => void handleClientSelect(id)}
+            placeholder="Rechercher par code, nom ou téléphone..."
+            searchPlaceholder="Code référence, nom, téléphone..."
+            emptyText="Aucun client trouvé"
+            className="min-w-0"
+          />
+          <FormDescription className="text-xs">Les champs se remplissent avec sa fiche. Sinon, saisissez-les ci-dessous.</FormDescription>
+        </FormItem>
+      );
+    }
+    if (variable.type === "listing") {
+      return (
+        <FormItem key={variable.key}>
+          <FormLabel>Choisir un bien (facultatif)</FormLabel>
+          <Combobox
+            options={listings.filter((listing) => !LISTING_STATUSES[template.id] || LISTING_STATUSES[template.id].includes(listing.status ?? "")).map((listing) => ({
+              value: listing.value,
+              label: listing.label,
+              searchableText: [listing.referenceCode, listing.label, listing.address].filter(Boolean).join(" "),
+              metadata: [listing.referenceCode, listing.address].filter(Boolean).join(" • "),
+            }))}
+            value={selectedListingId}
+            onSelect={(id) => void handleListingSelect(id)}
+            placeholder="Rechercher par référence ou titre..."
+            searchPlaceholder="Code référence, titre, adresse..."
+            emptyText="Aucun bien trouvé"
+            className="min-w-0"
+          />
+          <FormDescription className="text-xs">Ou remplissez les champs du bien à la main.</FormDescription>
+        </FormItem>
+      );
+    }
+    return (
+      <FormField
+        key={variable.key}
+        control={form.control}
+        name={variable.key}
+        render={({ field, fieldState }) => (
+          <FormItem>
+            <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
+            <FormControl>
+              {variable.format === "date" ? (
+                // Three boxes JJ - MM - AAAA; the value stays "JJ-MM-AAAA".
+                <DateSegmentsInput value={field.value || ""} onChange={field.onChange} onBlur={field.onBlur}
+                  invalid={Boolean(fieldState.error)} label={variable.label} />
+              ) : variable.format === "cni" ? (
+                <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
+                  onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
+              ) : (
+                <Input placeholder={variable.label} {...field} value={field.value || ""} />
+              )}
+            </FormControl>
+            {variable.format === "cni" && <FormDescription className="text-xs">{(field.value || "").length}/18 chiffres</FormDescription>}
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    );
   };
+
+  const fieldsOf = (section: TemplateVariable["section"]) => template.variables.filter((v) => v.section === section);
+  const propertyFields = fieldsOf("property");
+  // The client picker is optional: it fills the fields below, which can always be typed or changed.
+  const clientFields = fieldsOf("client");
+  const documentFields = fieldsOf("document").filter((v) => !v.hidden);
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{template.name}</DialogTitle>
           <DialogDescription>{template.description}</DialogDescription>
@@ -320,243 +371,41 @@ export function DocumentGenerationForm({
           </div>
         ) : !generatedDoc ? (
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-              <div className="grid grid-cols-1 gap-4">
-                {template.variables.map((variable) => (
-                  <FormField
-                    key={variable.key}
-                    control={form.control}
-                    name={variable.key}
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          {variable.label}
-                          {variable.required && (
-                            <span className="text-destructive ml-1">*</span>
-                          )}
-                        </FormLabel>
+            <form noValidate onSubmit={form.handleSubmit(onSubmit, () => toast.error("Formulaire incomplet", { description: "Remplissez les champs indiqués en rouge." }))} className="space-y-6">
+              {/* Left: the property. Right: the client. Stacked on narrow screens. */}
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                <section aria-labelledby="doc-property" className="min-w-0 space-y-4 rounded-lg border p-4">
+                  <h3 id="doc-property" className="flex items-center gap-2 text-sm font-semibold">
+                    <Building2 className="h-4 w-4" /> {template.propertyTitle || "Bien"}
+                  </h3>
+                  {propertyFields.map(renderField)}
+                </section>
 
-                        {/* Client Select */}
-                        {variable.type === "client" && (
-                          <>
-                            <FormControl>
-                              <Combobox
-                                options={clients.map((client) => ({
-                                  value: client.value,
-                                  label: client.label,
-                                  searchableText: `${client.referenceCode} ${client.label} ${client.phone || ""}`,
-                                  metadata: `${client.referenceCode}${client.phone ? ` • ${client.phone}` : ""}`,
-                                }))}
-                                value={selectedClientId}
-                                onSelect={handleClientSelect}
-                                placeholder="Rechercher par code ou nom..."
-                                searchPlaceholder="Code référence, nom, téléphone..."
-                                emptyText="Aucun client trouvé"
-                              />
-                            </FormControl>
-                            <FormDescription className="text-xs">
-                              Recherchez par code référence (ex: BUY-001) pour
-                              remplir automatiquement les champs
-                            </FormDescription>
-                          </>
-                        )}
-
-                        {/* Listing Select */}
-                        {variable.type === "listing" && (
-                          <>
-                            <FormControl>
-                              <Combobox
-                                options={listings.map((listing) => ({
-                                  value: listing.value,
-                                  label: listing.label,
-                                  searchableText: `${listing.referenceCode} ${listing.label} ${listing.address || ""}`,
-                                  metadata: `${listing.referenceCode}${listing.address ? ` • ${listing.address}` : ""}`,
-                                }))}
-                                value={selectedListingId}
-                                onSelect={handleListingSelect}
-                                placeholder="Rechercher par code référence..."
-                                searchPlaceholder="Code référence, titre, adresse..."
-                                emptyText="Aucun bien trouvé"
-                              />
-                            </FormControl>
-                            <FormDescription className="text-xs">
-                              Recherchez par code référence (ex: VA-001) pour
-                              remplir automatiquement les champs
-                            </FormDescription>
-                          </>
-                        )}
-
-                        {/* Agent Select */}
-                        {variable.type === "agent" && (
-                          <Select
-                            onValueChange={(value) => {
-                              field.onChange(getAgentLabel(value));
-                            }}
-                            value={agents.find((agent) => agent.label === field.value)?.value || ""}
-                          >
-                            <FormControl>
-                              <SelectTrigger>
-                                <SelectValue placeholder="Sélectionner un agent..." />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              {agents.map((agent) => (
-                                <SelectItem
-                                  key={agent.value}
-                                  value={agent.value}
-                                >
-                                  <div className="flex flex-col">
-                                    <span>{agent.label}</span>
-                                    {agent.email && (
-                                      <span className="text-xs text-muted-foreground">
-                                        {agent.email}
-                                      </span>
-                                    )}
-                                  </div>
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-
-                        {/* Text Input */}
-                        {variable.type === "text" && (
-                          <FormControl>
-                            <Input
-                              placeholder={
-                                variable.description || variable.label
-                              }
-                              {...field}
-                              value={(field.value as string) || ""}
-                            />
-                          </FormControl>
-                        )}
-
-                        {/* Number Input */}
-                        {variable.type === "number" && (
-                          <FormControl>
-                            <Input
-                              type="number"
-                              placeholder={variable.description}
-                              {...field}
-                              value={
-                                field.value === ""
-                                  ? ""
-                                  : (field.value as number)
-                              }
-                              onChange={(e) =>
-                                field.onChange(
-                                  e.target.value ? Number(e.target.value) : ""
-                                )
-                              }
-                            />
-                          </FormControl>
-                        )}
-
-                        {/* Textarea */}
-                        {variable.type === "textarea" && (
-                          <FormControl>
-                            <Textarea
-                              placeholder={variable.description}
-                              className="min-h-[100px]"
-                              {...field}
-                              value={(field.value as string) || ""}
-                            />
-                          </FormControl>
-                        )}
-
-                        {/* Regular Select (for predefined options) */}
-                        {variable.type === "select" && variable.options && (
-                          <Select
-                            onValueChange={field.onChange}
-                            value={(field.value as string) || ""}
-                          >
-                            <FormControl>
-                              <SelectTrigger>
-                                <SelectValue placeholder="Sélectionner..." />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              {variable.options.map((option) => (
-                                <SelectItem key={option} value={option}>
-                                  {option}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-
-                        {/* Date Picker */}
-                        {variable.type === "date" && (
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <FormControl>
-                                <Button
-                                  variant="outline"
-                                  className={cn(
-                                    "w-full justify-start text-left font-normal",
-                                    !field.value && "text-muted-foreground"
-                                  )}
-                                >
-                                  <CalendarIcon className="mr-2 h-4 w-4" />
-                                  {field.value &&
-                                  field.value instanceof Date ? (
-                                    format(field.value, "PPP", {
-                                      locale: fr,
-                                    })
-                                  ) : (
-                                    <span>Sélectionner une date</span>
-                                  )}
-                                </Button>
-                              </FormControl>
-                            </PopoverTrigger>
-                            <PopoverContent
-                              className="w-auto p-0"
-                              align="start"
-                            >
-                              <Calendar
-                                mode="single"
-                                selected={
-                                  field.value instanceof Date
-                                    ? field.value
-                                    : undefined
-                                }
-                                onSelect={field.onChange}
-                                initialFocus
-                                locale={fr}
-                              />
-                            </PopoverContent>
-                          </Popover>
-                        )}
-
-                        {variable.description &&
-                          variable.type !== "client" &&
-                          variable.type !== "listing" &&
-                          variable.type !== "agent" && (
-                            <FormDescription>
-                              {variable.description}
-                            </FormDescription>
-                          )}
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                ))}
+                <section aria-labelledby="doc-client" className="min-w-0 space-y-4 rounded-lg border p-4">
+                  <h3 id="doc-client" className="flex items-center gap-2 text-sm font-semibold">
+                    <UserRound className="h-4 w-4" /> Client
+                  </h3>
+                  {clientFields.map(renderField)}
+                </section>
               </div>
 
+              {documentFields.length > 0 && (
+                <section aria-labelledby="doc-document" className="rounded-lg border p-4">
+                  <h3 id="doc-document" className="mb-4 flex items-center gap-2 text-sm font-semibold">
+                    <FileText className="h-4 w-4" /> Document
+                  </h3>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    {documentFields.map(renderField)}
+                  </div>
+                </section>
+              )}
+
               <div className="flex justify-end gap-3 pt-4 border-t">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleClose}
-                  disabled={isPending}
-                >
+                <Button type="button" variant="outline" onClick={handleClose} disabled={isPending}>
                   Annuler
                 </Button>
                 <Button type="submit" disabled={isPending}>
-                  {isPending && (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  )}
+                  {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   Générer le document
                 </Button>
               </div>
@@ -566,27 +415,24 @@ export function DocumentGenerationForm({
           <div className="space-y-6 py-6">
             <div className="text-center space-y-2">
               <FileText className="h-16 w-16 text-green-600 mx-auto" />
-              <h3 className="text-lg font-semibold">
-                Document généré avec succès!
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                Votre document est prêt à être téléchargé
-              </p>
+              <h3 className="text-lg font-semibold">Document généré avec succès</h3>
+              {generatedDoc.number && <p className="text-base font-semibold">Mandat N° {generatedDoc.number}</p>}
+              <p className="text-sm text-muted-foreground">Il est enregistré dans le registre des documents.</p>
             </div>
 
-            <div className="flex flex-col gap-3">
-              <a href={generatedDoc.docxPath} download className="inline-block">
-                <Button className="w-full" size="lg">
-                  <Download className="mr-2 h-4 w-4" />
-                  Télécharger le document Word
-                </Button>
-              </a>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button className="flex-1" size="lg" disabled={printing} onClick={() => void handlePrint()}>
+                {printing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                Imprimer
+              </Button>
+              <Button className="flex-1" size="lg" variant="outline" disabled={downloading} onClick={() => void handleDownload()}>
+                {downloading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                Télécharger (PDF)
+              </Button>
             </div>
 
             <div className="flex justify-center pt-4 border-t">
-              <Button variant="ghost" onClick={handleClose}>
-                Fermer
-              </Button>
+              <Button variant="ghost" onClick={handleClose}>Fermer</Button>
             </div>
           </div>
         )}
