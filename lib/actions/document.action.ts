@@ -9,7 +9,8 @@ import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
 import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
-import { Client, DocumentCounter, GeneratedDocument, Listing } from "@/models";
+import { Types } from "mongoose";
+import { Client, DocumentCounter, GeneratedDocument, Listing, Visit } from "@/models";
 import { canSeeDocumentRegister } from "@/constants/values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
@@ -19,6 +20,8 @@ interface GenerateDocumentParams {
   data: Record<string, DocumentDataValue>;
   clientId?: string;
   listingId?: string;
+  /** Bon de visite prepared for a visit of the planning: its date is the visit's date. */
+  visitId?: string;
 }
 
 export interface GenerateDocumentResult {
@@ -331,10 +334,14 @@ export async function generateDocument(
     // 6. Prepare data for docxtemplater (convert placeholders to simple keys)
     const templateData: Record<string, string> = {};
     const today = todayForDocuments();
+    // A bon de visite prepared from a planned visit carries the date of that visit (read from the planning, not the form).
+    const visit = template.id === "bon-visite" && params.visitId && Types.ObjectId.isValid(params.visitId)
+      ? await Visit.findById(params.visitId).select("scheduledAt").lean<{ scheduledAt?: Date }>() : null;
+    const visitDay = visit?.scheduledAt ? todayForDocuments(visit.scheduledAt) : undefined;
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
       // Every document is signed in Oran.
-      const rawValue = variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
+      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {

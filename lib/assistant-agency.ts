@@ -296,6 +296,17 @@ function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; 
 }
 
 export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
+  // "Oui" to "Voulez-vous que je prépare le bon de visite ?" after a visit was booked: give the link again.
+  if (visit?.visitId && visit.clientId && visit.listingId && lastAssistantAnswer?.includes("bon de visite")
+    && /^\s*(oui|ok|okay|yes|wah|ouais|d['’]accord|vas[- ]y|prepare[- ]le|prépare[- ]le|oui,? .*)\s*[.!]*\s*$/i.test(question)) {
+    return {
+      answer: "Voici le bon de visite prêt à compléter : vérifiez les champs obligatoires puis générez le document.",
+      records: [{ label: "Préparer le bon de visite", href: `/dashboard/documents?${new URLSearchParams({ modele: "bon-visite", client: visit.clientId, bien: visit.listingId, visite: visit.visitId })}` }],
+      visitContext: visit,
+      conversationTitle: "Documents",
+      interpretation: "ai" as const,
+    };
+  }
   // Mandates, bons de visite and the register are answered by their own module (no pending creation draft).
   if (!draft && isDocumentQuestion(question)) {
     const documents = await answerDocumentQuestion(question, history, access);

@@ -209,8 +209,11 @@ export async function confirmAssistantVisit(
     ? say("Visite confirmée et ajoutée à votre planning", "Visit confirmed and added to your schedule", "تم تأكيد الزيارة وإضافتها إلى جدولك", "La visite confirmée w tzadet f planning")
     : say("Visite enregistrée dans le CRM", "Visit saved in the CRM", "تم تسجيل الزيارة في النظام", "La visite tsajlet f CRM");
   return {
-    answer: `${confirmation} : ${name} · ${title} · ${when} (Alger).${notice ? `\n${notice}` : ""}`,
+    answer: `${confirmation} : ${name} · ${title} · ${when} (Alger).${notice ? `\n${notice}` : ""}\n${say("Voulez-vous que je prépare le bon de visite pour cette visite ?", "Shall I prepare the visit form (bon de visite) for this visit?", "هل أحضّر وصل الزيارة لهذه الزيارة؟", "Nwajed lek le bon de visite ta3 had la visite ?")}`,
     records: [
+      // Opens the bon de visite with this client, this property and the visit's date.
+      { label: say("Préparer le bon de visite", "Prepare the bon de visite", "تحضير وصل الزيارة", "Wajed le bon de visite"), detail: `${name} · ${when}`,
+        href: `/dashboard/documents?${new URLSearchParams({ modele: "bon-visite", client: String(client._id), bien: String(listing._id), ...(visitId ? { visite: visitId } : {}) })}` },
       ...(visitId && !agent ? [{ label: say("Voir la visite", "View visit", "عرض الزيارة", "Chouf la visite"), href: ROUTES.VISIT_DETAIL(visitId) }] : []),
       ...(!agent ? [{ label: say("Mon planning", "My schedule", "جدولي", "Planning ta3i"), href: ROUTES.SCHEDULE }] : []),
     ],

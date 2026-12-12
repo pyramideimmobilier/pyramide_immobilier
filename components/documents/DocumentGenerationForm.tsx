@@ -50,6 +50,8 @@ interface DocumentGenerationFormProps {
   /** Client and property chosen in advance (link prepared by the AI assistant). */
   initialClientId?: string;
   initialListingId?: string;
+  /** Planned visit the bon de visite is prepared for (its date is used on the document). */
+  visitId?: string;
 }
 
 const CLIENT_QUALITY: Record<string, string> = {
@@ -97,6 +99,7 @@ export function DocumentGenerationForm({
   prefillData = {},
   initialClientId,
   initialListingId,
+  visitId,
 }: DocumentGenerationFormProps) {
   const [isPending, startTransition] = useTransition();
   const [generatedDoc, setGeneratedDoc] = useState<GenerateDocumentResult | null>(null);
@@ -241,6 +244,7 @@ export function DocumentGenerationForm({
           data,
           clientId: selectedClientId || undefined,
           listingId: selectedListingId || undefined,
+          visitId,
         });
         if (!result.success || !result.data) {
           toast.error("Erreur", { description: result.error?.message || "Échec de la génération" });
