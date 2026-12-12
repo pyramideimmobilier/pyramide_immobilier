@@ -87,7 +87,7 @@ export async function fetchClientsForSelect(): Promise<
 
     const options: ClientOption[] = clients.map((client) => ({
       value: (client._id as string).toString(),
-      label: `${client.firstName} ${client.lastName}`,
+      label: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode || "Client sans nom",
       phone: client.phone,
       address: client.address,
       referenceCode: client.referenceCode,
@@ -421,12 +421,13 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
     const rows = await GeneratedDocument.find({
       ...(isElevatedRole(user.data.role) ? {} : { createdBy: user.data._id }),
       ...(filters.templateId ? { templateId: filters.templateId } : {}),
-      ...(search ? { $or: ["number", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
-    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date }>>();
+      ...(search ? { $or: ["number", "values.MANDATE_NUMBER", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
+    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date; values?: Record<string, string> }>>();
     return {
       success: true,
       data: rows.map((row) => ({
-        id: String(row._id), number: row.number, templateId: row.templateId, templateName: row.templateName,
+        // A bon de visite has no number of its own: show the number of the mandate it refers to.
+        id: String(row._id), number: row.number ?? row.values?.MANDATE_NUMBER, templateId: row.templateId, templateName: row.templateName,
         clientId: row.client ? String(row.client) : undefined, clientName: row.clientName,
         listingLabel: row.listingLabel, createdByName: row.createdByName, createdAt: row.createdAt.toISOString(),
       })),

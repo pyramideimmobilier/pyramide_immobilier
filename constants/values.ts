@@ -98,6 +98,8 @@ export const getLeadSourceLabel = (value?: string) =>
 
 export const routeTitles: Record<string, string> = {
   "/dashboard/assistant": "Assistant IA",
+  "/dashboard/documents": "Documents",
+  "/dashboard/documents/history": "Registre",
   // === Auth ===
   "/sign-in": "Connexion",
   "/sign-up": "Créer un compte",

@@ -258,8 +258,8 @@ export function DocumentGenerationForm({
             options={clients.map((client) => ({
               value: client.value,
               label: client.label,
-              searchableText: `${client.referenceCode} ${client.label} ${client.phone || ""}`,
-              metadata: `${client.referenceCode}${client.phone ? ` • ${client.phone}` : ""}`,
+              searchableText: [client.referenceCode, client.label, client.phone].filter(Boolean).join(" "),
+              metadata: [client.referenceCode, client.phone].filter(Boolean).join(" • "),
             }))}
             value={selectedClientId}
             onSelect={(id) => void handleClientSelect(id)}
@@ -280,8 +280,8 @@ export function DocumentGenerationForm({
             options={listings.map((listing) => ({
               value: listing.value,
               label: listing.label,
-              searchableText: `${listing.referenceCode} ${listing.label} ${listing.address || ""}`,
-              metadata: `${listing.referenceCode}${listing.address ? ` • ${listing.address}` : ""}`,
+              searchableText: [listing.referenceCode, listing.label, listing.address].filter(Boolean).join(" "),
+              metadata: [listing.referenceCode, listing.address].filter(Boolean).join(" • "),
             }))}
             value={selectedListingId}
             onSelect={(id) => void handleListingSelect(id)}

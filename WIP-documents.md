@@ -10,8 +10,12 @@ Fait :
   colonnes N°, client, bien, date, agent, boutons Imprimer et Télécharger.
 - Testé : mandat de vente 0003/2026 (aperçu = numéro réservé).
 
+Testé le 12/12/2026 (soir) :
+- Bon de visite : date de visite et « Le (date) » = date du jour après passage d'un modèle à l'autre ;
+  bien V-0000001 + client Karim Démo → Word correct (N° Mandat 0003/2026, « Alger le 12/12/2026 », visiteur, désignation).
+- Registre : Tous + 5 dossiers avec compteurs, recherche client / N°, Télécharger (docx 200), Imprimer (aperçu rendu).
+- Corrigé : le bon de visite affiche le N° du mandat visité dans le registre (recherche « 0003 » le trouve),
+  « undefined » dans les listes clients/biens sans nom ou sans référence, fil d'Ariane « History » → « Registre ».
+
 Reste :
-- Re-tester le bon de visite après le correctif « formulaire réinitialisé à l'ouverture de chaque modèle »
-  (les champs date/Fait à restaient vides quand on passait d'un modèle à l'autre).
-- Vérifier la date du jour dans le Word généré, tester le registre (onglets, recherche, imprimer) + captures.
 - Rien n'est poussé : attendre l'accord pour pousser documents-generation.
