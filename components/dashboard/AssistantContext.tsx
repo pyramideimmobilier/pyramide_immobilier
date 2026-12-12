@@ -14,6 +14,7 @@ export type Reply = {
   interpretation?: "ai";
   verifiedReport?: boolean;
   records?: ResultRow[];
+  moreHref?: string;
   proposals?: VisitProposal[];
   visitMessage?: VisitMessageDraft;
   groups?: { label: string; count: number; records: ResultRow[]; moreHref?: string }[];
@@ -34,6 +35,8 @@ function useAssistantState(role: Role) {
   const changing = useRef(false);
   const [historyError, setHistoryError] = useState("");
   const [pending, setPending] = useState(false);
+  // The question being sent, shown at once in the chat with a typing indicator.
+  const [sendingQuestion, setSendingQuestion] = useState<string | null>(null);
   const [error, setError] = useState("");
   const sending = useRef(false);
 
@@ -92,6 +95,7 @@ function useAssistantState(role: Role) {
     const id = activeId ?? threads[0]?.id ?? conversationId ?? crypto.randomUUID();
     sending.current = true;
     setPending(true);
+    setSendingQuestion(question);
     setError("");
     try {
       const response = await fetch("/api/assistant", {
@@ -121,10 +125,11 @@ function useAssistantState(role: Role) {
     } finally {
       sending.current = false;
       setPending(false);
+      setSendingQuestion(null);
     }
   }
 
-  return { role, briefing, threads, activeId, loading, historyError, pending: pending || switching, error, select, newConversation, renameConversation, pinConversation, deleteConversation, send };
+  return { role, briefing, threads, activeId, loading, historyError, pending: pending || switching, sendingQuestion, error, select, newConversation, renameConversation, pinConversation, deleteConversation, send };
 }
 
 const AssistantContext = createContext<ReturnType<typeof useAssistantState> | null>(null);
