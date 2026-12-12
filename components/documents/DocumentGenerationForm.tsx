@@ -70,6 +70,23 @@ const LISTING_STATUSES: Record<string, string[]> = {
   "mandat-achat": ["En Vente", "Vendu"],
 };
 
+// Search in the pickers: words without accents or case, and phone numbers whatever their spacing or prefix
+// (+213 661 18 09 99, 00213661180999 and 0661180999 are the same number).
+const plain = (value?: string) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const localPhone = (value?: string) => {
+  const digits = (value ?? "").replace(/\D/g, "").replace(/^00/, "");
+  return digits.startsWith("213") ? `0${digits.slice(3)}` : digits;
+};
+type PickerOption = { label: string; searchableText?: string; phones?: string[] };
+const pickerMatches = (option: PickerOption, query: string) => {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const text = plain(`${option.label} ${option.searchableText ?? ""}`);
+  if (words.every((word) => text.includes(word))) return true;
+  const digits = localPhone(query);
+  return digits.length >= 3 && /^[\d\s+().-]+$/.test(query.trim())
+    && (option.phones ?? []).some((phone) => localPhone(phone).includes(digits.replace(/^0/, "")));
+};
+
 const formatAmount = (amount: number, currency = "DZD") =>
   `${new Intl.NumberFormat("fr-DZ").format(amount)} ${currency === "DZD" ? "DA" : currency}`;
 
@@ -286,9 +303,11 @@ export function DocumentGenerationForm({
             options={clients.map((client) => ({
               value: client.value,
               label: client.label,
-              searchableText: [client.referenceCode, client.label, client.phone].filter(Boolean).join(" "),
+              searchableText: [client.referenceCode, client.address].filter(Boolean).join(" "),
+              phones: [client.phone, client.phone2].filter((phone): phone is string => Boolean(phone)),
               metadata: [client.referenceCode, client.phone].filter(Boolean).join(" • "),
             }))}
+            matches={pickerMatches}
             value={selectedClientId}
             onSelect={(id) => void handleClientSelect(id)}
             placeholder="Rechercher par code, nom ou téléphone..."
@@ -308,13 +327,15 @@ export function DocumentGenerationForm({
             options={listings.filter((listing) => !LISTING_STATUSES[template.id] || LISTING_STATUSES[template.id].includes(listing.status ?? "")).map((listing) => ({
               value: listing.value,
               label: listing.label,
-              searchableText: [listing.referenceCode, listing.label, listing.address].filter(Boolean).join(" "),
-              metadata: [listing.referenceCode, listing.address].filter(Boolean).join(" • "),
+              searchableText: [listing.referenceCode, listing.address, listing.district, listing.city].filter(Boolean).join(" "),
+              phones: listing.ownerPhone ? [listing.ownerPhone] : [],
+              metadata: [listing.referenceCode, listing.district || listing.address].filter(Boolean).join(" • "),
             }))}
+            matches={pickerMatches}
             value={selectedListingId}
             onSelect={(id) => void handleListingSelect(id)}
-            placeholder="Rechercher par référence ou titre..."
-            searchPlaceholder="Code référence, titre, adresse..."
+            placeholder="Rechercher par référence, titre ou téléphone..."
+            searchPlaceholder="Référence, titre, quartier, tél. du propriétaire..."
             emptyText="Aucun bien trouvé"
             className="min-w-0"
           />
