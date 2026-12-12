@@ -2,43 +2,46 @@
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUp, Sparkles } from "lucide-react";
-import { isElevatedRole, ROLE_LABELS } from "@/constants/values";
+import { ArrowUp, Bell, ChevronRight, CalendarDays, Flame, House, Plus, Send, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { canUseAssistantOperations, isElevatedRole, ROLE_LABELS } from "@/constants/values";
 import { Button } from "@/components/ui/button";
-import { useAssistant, type ResultRow } from "./AssistantContext";
+import { useAssistant, type Reply, type ResultRow } from "./AssistantContext";
 import { AssistantClientResult } from "./AssistantClientResult";
 import { AssistantVisitMessage } from "./AssistantVisitMessage";
 import { AssistantVisitProposal } from "./AssistantVisitProposal";
 import { formatLegacyPlurals } from "@/lib/pluralize";
 import { Input } from "@/components/ui/input";
 
-const agencySuggestions = [
-  ["Ma journée", "Prépare le briefing de la journée avec les visites, relances et priorités."],
-  ["Clients par agent", "Donne-moi les clients de chaque agent"],
-  ["Clients chauds", "Quels sont les clients chauds de l’agence ?"],
-  ["Clients sans suivi", "Quels clients n’ont pas été suivis ?"],
-  ["Commissions par agent", "Quel est le chiffre d’affaires cette semaine par agent ?"],
-];
+type QuickAction = { label: string; prompt: string; icon: LucideIcon };
+
+// Quick actions above the input. Line icons only, no emojis.
+function quickActionsFor(role: Parameters<typeof isElevatedRole>[0]): QuickAction[] {
+  const elevated = isElevatedRole(role);
+  if (role === "VIEWER") return [{ label: "Biens de l’agence", prompt: "Montre-moi les biens de l’agence.", icon: House }];
+  if (role === "ASSISTANT") return [
+    { label: "Nouveau client", prompt: "Je veux ajouter un client.", icon: Plus },
+    { label: "Nouveau bien", prompt: "Je veux ajouter un bien.", icon: House },
+    { label: "Organiser une visite", prompt: "Aide-moi à organiser une visite avec un agent.", icon: CalendarDays },
+    { label: "Mes relances", prompt: "Montre-moi mes relances.", icon: Bell },
+  ];
+  return [
+    { label: "Mon plan du jour", prompt: elevated ? "Prépare le briefing de la journée avec les visites, relances et priorités." : "Prépare ma journée avec mes visites, relances et priorités.", icon: CalendarDays },
+    { label: "Mes relances", prompt: "Montre-moi mes relances.", icon: Bell },
+    ...(canUseAssistantOperations(role) ? [{ label: "Nouveau client", prompt: "Je veux ajouter un client.", icon: Plus }] : []),
+    { label: "Clients chauds", prompt: elevated ? "Quels sont les clients chauds de l’agence ?" : "Quels sont mes clients chauds ?", icon: Flame },
+    ...(elevated ? [{ label: "Clients par agent", prompt: "Donne-moi les clients de chaque agent", icon: Users }] : []),
+  ];
+}
+
+const userBubble = "ml-auto w-fit max-w-[85%] break-words rounded-2xl rounded-br-md bg-primary px-4 py-2 text-primary-foreground shadow-sm";
+const assistantBubble = "w-fit max-w-full min-w-0 rounded-2xl rounded-bl-md border border-border bg-secondary/60 p-3 text-secondary-foreground shadow-sm dark:bg-secondary";
 
 export function PyramideAssistant({ embedded = false, conversationId, actions }: { embedded?: boolean; conversationId?: string; actions?: ReactNode }) {
   const plural = (count: number | null | undefined) => (count ?? 0) > 1 ? "s" : "";
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const { role, briefing, activeId, threads, pending, sendingQuestion, loading, error, send } = useAssistant();
-  const suggestions = isElevatedRole(role) ? agencySuggestions : role === "VIEWER"
-    ? [["Biens de l’agence", "Montre-moi les biens de l’agence."]]
-    : role === "ASSISTANT" ? [
-      ["Ajouter un client", "Je veux ajouter un client."],
-      ["Ajouter un bien", "Je veux ajouter un bien."],
-      ["Ajouter une résidence", "Je veux ajouter une résidence."],
-      ["Organiser une visite", "Aide-moi à organiser une visite avec un agent."],
-    ] : [
-      ["Ma journée", "Prépare ma journée avec mes visites, relances et priorités."],
-      ["Mes clients", "Montre-moi mes clients."],
-      ["Mes biens", "Montre-moi mes biens."],
-      ...(role === "AGENT" ? [["Proposer une visite", "Aide-moi à préparer une proposition de visite par WhatsApp."]] : []),
-      ["Biens de l’agence", "Montre-moi les biens de l’agence."],
-    ];
+  const quickActions = quickActionsFor(role);
   const messages = threads.find((thread) => thread.id === (conversationId ?? activeId))?.messages;
   const conversation = useRef<HTMLDivElement>(null);
 
@@ -72,10 +75,17 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
       ? "flex h-full min-h-0 flex-col gap-3 p-3 text-card-foreground"
       : "flex h-[min(70dvh,42rem)] min-h-[19rem] flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground lg:h-full lg:min-h-0"}>
       <header className="flex items-center gap-3 shrink-0 border-b pb-3">
-        <Sparkles className="size-5 text-primary" aria-hidden />
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
+          <Sparkles className="size-4" strokeWidth={1.75} aria-hidden />
+        </span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold">Assistant Pyramide</h2>
-          <p className="text-sm text-muted-foreground">{isElevatedRole(role) ? "Données de l’agence" : "Données accessibles"} · {ROLE_LABELS[role]}</p>
+          <h2 className="font-semibold leading-tight">Assistant Pyramide</h2>
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
+            <span>En ligne</span>
+            <span aria-hidden>·</span>
+            <span className="truncate">{isElevatedRole(role) ? "Données de l’agence" : "Données accessibles"} · {ROLE_LABELS[role]}</span>
+          </p>
         </div>
         {actions}
       </header>
@@ -123,8 +133,8 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
         )}
         {messages?.map((message, index) => (
           <div key={index} ref={index === messages.length - 1 && !sendingQuestion ? latestExchange : undefined} className="space-y-2 text-sm last:min-h-full">
-            <p dir="auto" className="ml-auto w-fit max-w-full break-words rounded-xl bg-muted px-4 py-2">{message.question}</p>
-            <div className="rounded-xl border p-3">
+            <p dir="auto" className={userBubble}>{message.question}</p>
+            <div className={assistantBubble}>
               <p dir="auto" className="whitespace-pre-line break-words">{formatLegacyPlurals(message.answer)}</p>
               {message.verifiedReport && (
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -133,7 +143,10 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
               )}
               {message.visitMessage && <AssistantVisitMessage draft={message.visitMessage} />}
               {!!message.proposals?.length && <div className="mt-3 space-y-3">{message.proposals.map((proposal) => <AssistantVisitProposal key={proposal.proposalId} proposal={proposal} />)}</div>}
-              {!!message.records?.length && <ResultList records={message.records} />}
+              {!!message.records?.length && <ResultList records={message.records} onSend={ask} disabled={pending || loading} />}
+              {message.creationCard && index === messages.length - 1 && !sendingQuestion && (
+                <CreationCard card={message.creationCard} onAnswer={ask} disabled={pending || loading} />
+              )}
               {message.moreHref && (
                 <Link className="mt-2 inline-block text-sm font-medium underline underline-offset-4" href={message.moreHref}>
                   Voir tous
@@ -144,7 +157,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
                   {message.groups.map((group, index) => (
                     <section key={index}>
                       <h3 className="border-b py-2 font-semibold">{group.label} · {group.count}</h3>
-                      {!!group.records.length && <ResultList records={group.records} />}
+                      {!!group.records.length && <ResultList records={group.records} onSend={ask} disabled={pending || loading} />}
                       {group.moreHref && (
                         <Link href={group.moreHref} className="mt-2 inline-block text-sm font-medium underline underline-offset-4">
                           Voir tous ({group.count})
@@ -159,8 +172,8 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
         ))}
         {sendingQuestion ? (
           <div ref={latestExchange} className="space-y-2 text-sm last:min-h-full">
-            <p dir="auto" className="ml-auto w-fit max-w-full break-words rounded-xl bg-muted px-4 py-2">{sendingQuestion}</p>
-            <div role="status" aria-label="L’assistant écrit…" className="flex w-fit items-center gap-1 rounded-xl border px-4 py-3">
+            <p dir="auto" className={userBubble}>{sendingQuestion}</p>
+            <div role="status" aria-label="L’assistant écrit…" className={`${assistantBubble} flex items-center gap-1 px-4 py-3`}>
               {[0, 150, 300].map((delay) => (
                 <span key={delay} aria-hidden className="size-2 animate-bounce rounded-full bg-muted-foreground/70" style={{ animationDelay: `${delay}ms` }} />
               ))}
@@ -169,16 +182,18 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
         ) : pending && <p className="text-sm text-muted-foreground">Traitement en cours…</p>}
       </div>
       {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
-      {!submitted && !messages?.length && (
-        <div className="flex shrink-0 flex-wrap gap-2">
-          {suggestions.map(([label, prompt]) => (
-            <Button key={label} type="button" size="sm" variant="outline" disabled={pending || loading} onClick={() => void ask(prompt)}>{label}</Button>
-          ))}
-        </div>
-      )}
+      <div className="-mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1">
+        {quickActions.map(({ label, prompt, icon: Icon }) => (
+          <button key={label} type="button" disabled={pending || loading} onClick={() => void ask(prompt)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50">
+            <Icon className="size-3.5" strokeWidth={1.75} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
       <form onSubmit={submit} className={`flex shrink-0 gap-2 ${embedded ? "" : "pr-14 sm:pr-0"}`}>
-        <Input className="min-w-0" dir="auto" aria-label="Votre question" placeholder="Posez une question sur l’agence…" value={question} maxLength={2000} disabled={pending || loading} onChange={(event) => setQuestion(event.target.value)} />
-        <Button type="submit" size="icon" aria-label="Envoyer" disabled={pending || loading || !question.trim()}>
+        <Input className="min-w-0 rounded-full px-4" dir="auto" aria-label="Votre question" placeholder="Posez une question sur l’agence…" value={question} maxLength={2000} disabled={pending || loading} onChange={(event) => setQuestion(event.target.value)} />
+        <Button type="submit" size="icon" className="shrink-0 rounded-full" aria-label="Envoyer" disabled={pending || loading || !question.trim()}>
           <ArrowUp className="size-4" aria-hidden />
         </Button>
       </form>
@@ -187,17 +202,87 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
 }
 
 
-function ResultList({ records }: { records: ResultRow[] }) {
+function ResultList({ records, onSend, disabled }: { records: ResultRow[]; onSend?: (prompt: string) => unknown; disabled?: boolean }) {
   return (
-    <ul aria-label="Résultats du CRM" className="mt-2 divide-y">
-      {records.map((record, index) => record.clientId ? <AssistantClientResult key={record.clientId} record={record} /> : (
-        <li key={index} className="flex flex-wrap justify-between gap-x-3 py-2">
+    <ul aria-label="Résultats du CRM" className="mt-2 divide-y divide-border/60">
+      {records.map((record, index) => record.clientId ? <AssistantClientResult key={record.clientId} record={record} />
+        : record.kind === "listing" ? <ListingCard key={index} record={record} onSend={onSend} disabled={disabled} /> : (
+        <li key={index}>
           {record.href ? (
-            <Link className="font-medium underline-offset-4 hover:underline" href={record.href}>{record.label}</Link>
-          ) : <span className="font-medium">{record.label}</span>}
-          <span className="text-muted-foreground">{record.detail}</span>
+            // The whole row is the link, so a click anywhere opens the record.
+            <Link href={record.href} className="-mx-2 flex flex-wrap items-center justify-between gap-x-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="font-medium">{record.label}</span>
+              <span className="flex items-center gap-1 text-muted-foreground">
+                {record.detail}
+                <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+              </span>
+            </Link>
+          ) : (
+            <div className="flex flex-wrap justify-between gap-x-3 py-2">
+              <span className="font-medium">{record.label}</span>
+              <span className="text-muted-foreground">{record.detail}</span>
+            </div>
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+function ListingCard({ record, onSend, disabled }: { record: ResultRow; onSend?: (prompt: string) => unknown; disabled?: boolean }) {
+  const target = record.reference ? `Réf. ${record.reference}` : record.label;
+  return (
+    <li className="py-1.5 first:pt-0">
+      <div className="flex items-center gap-3 rounded-xl border bg-card p-2.5 text-card-foreground">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <House className="size-5" strokeWidth={1.75} aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          {record.href ? (
+            <Link href={record.href} className="block truncate font-semibold underline-offset-4 hover:underline">{record.label}</Link>
+          ) : <p className="truncate font-semibold">{record.label}</p>}
+          {record.subtitle && <p className="truncate text-xs text-muted-foreground">{record.subtitle}</p>}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {record.price
+            ? <span className="text-sm font-semibold">{record.price}</span>
+            : <span className="text-xs font-medium text-amber-600 dark:text-amber-400">Prix non renseigné</span>}
+          {onSend && (
+            <button type="button" disabled={disabled} onClick={() => void onSend(`Envoie-lui une proposition pour le bien ${target}.`)}
+              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium hover:bg-muted disabled:opacity-50">
+              <Send className="size-3" strokeWidth={1.75} aria-hidden />
+              Envoyer
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["creationCard"]>; onAnswer: (prompt: string) => unknown; disabled?: boolean }) {
+  return (
+    <div className="mt-3 space-y-3 rounded-xl border bg-card p-3 text-card-foreground">
+      <p className="flex items-center gap-2 font-semibold">
+        <Plus className="size-4" strokeWidth={1.75} aria-hidden />
+        {card.title}
+      </p>
+      {!!card.choices.length && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Type de client</p>
+          <div className="flex flex-wrap gap-2">
+            {card.choices.map((choice) => (
+              <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)}
+                className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
+                {choice.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex justify-end">
+        <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => void onAnswer(card.cancelPrompt)}>Annuler</Button>
+      </div>
+    </div>
   );
 }

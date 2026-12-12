@@ -20,8 +20,14 @@ export async function askModel(system: string, input: object, json = true, schem
   const key = process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY;
   if (!key) throw new AssistantUnavailable("configuration");
   const url = openAI ? "https://api.openai.com/v1/chat/completions" : "https://api.groq.com/openai/v1/chat/completions";
+  const model = openAI ? process.env.OPENAI_MODEL || "gpt-4.1-mini" : process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+  // The Groq request is unchanged unless GROQ_REASONING_EFFORT is set explicitly (low, medium or high).
+  const effort = process.env.GROQ_REASONING_EFFORT;
+  const reasoning = !openAI && effort && /gpt-oss/i.test(model) && ["low", "medium", "high"].includes(effort) ? { reasoning_effort: effort, include_reasoning: false } : {};
+  const started = Date.now();
   const body = JSON.stringify({
-    model: openAI ? process.env.OPENAI_MODEL || "gpt-4.1-mini" : process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+    model,
+    ...reasoning,
     max_completion_tokens: 1600,
     temperature: 0,
     ...(schema ? { response_format: { type: "json_schema", json_schema: { ...schema, strict: true } } } : json ? { response_format: { type: "json_object" } } : {}),
@@ -49,6 +55,9 @@ export async function askModel(system: string, input: object, json = true, schem
       if (!response.ok) throw new AssistantUnavailable(response.status === 400 ? "invalid" : "transient");
       const data = await response.json();
       const content = data.choices?.[0]?.message?.content;
+      if (process.env.ASSISTANT_TIMING === "1") {
+        console.info(`[assistant-timing] model ${Date.now() - started}ms · ${system.slice(0, 48).replace(/\s+/g, " ")}… · tokens in ${data.usage?.prompt_tokens ?? "?"} out ${data.usage?.completion_tokens ?? "?"}`);
+      }
       if (typeof content !== "string" || !content.trim()) throw new AssistantUnavailable("invalid");
       return content.trim();
     }

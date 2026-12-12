@@ -20,8 +20,9 @@ export type AssistantMessage = {
   pipelineContext?: PipelineContext | null;
   proposals?: VisitProposal[];
   groups?: { label: string; count: number; records: { label: string; detail?: string; href?: string }[]; moreHref?: string }[];
-  records?: { label: string; detail?: string; href?: string; clientId?: string }[];
+  records?: { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing"; reference?: string; price?: string; subtitle?: string }[];
   moreHref?: string;
+  creationCard?: { title: string; choices: { label: string; prompt: string }[]; cancelPrompt: string };
 };
 
 type Conversation = {
@@ -148,8 +149,8 @@ export async function readConversations(owner: string) {
     ...thread,
     title: thread.customTitle ? thread.title : compactConversationTitle(thread.title),
     pinned: Boolean(thread.pinned),
-    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref }) =>
-      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref })),
+    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard }) =>
+      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard })),
   }));
 }
 

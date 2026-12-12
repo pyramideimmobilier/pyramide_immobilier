@@ -375,7 +375,8 @@ export async function fetchClients(
 
     // Agent filter (admin/manager only)
     if (isAdmin && agentId) {
-      filter.assignedAgent = agentId;
+      // "unassigned" lists the clients not dispatched to any agent yet.
+      filter.assignedAgent = agentId === "unassigned" ? null : agentId;
     }
 
     // Search (name, phone, email, reference, rooms via "f3" pattern)

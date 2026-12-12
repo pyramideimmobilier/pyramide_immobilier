@@ -142,6 +142,15 @@ export async function prepareVisitProposals(
         `Hna ${listings.length} ${pluralize(listings.length, "bien")} ${pluralize(listings.length, "disponible")} pour ${clientLabel}, selon les critères ta3 recherche.`,
       ),
       records: listings.map((listing) => ({
+        kind: "listing" as const,
+        reference: listing.referenceCode,
+        price: priceText(listing.price),
+        subtitle: [
+          listing.referenceCode ? `Réf. ${listing.referenceCode}` : undefined,
+          typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined,
+          typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined,
+          listing.location?.district || listing.location?.city,
+        ].filter(Boolean).join(" · "),
         label: listing.title || listing.referenceCode || "Bien immobilier",
         detail: [
           listing.referenceCode,

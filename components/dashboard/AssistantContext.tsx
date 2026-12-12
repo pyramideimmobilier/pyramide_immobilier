@@ -6,7 +6,7 @@ import type { Role } from "@/constants/values";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-export type ResultRow = { label: string; detail?: string; href?: string; clientId?: string };
+export type ResultRow = { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing"; reference?: string; price?: string; subtitle?: string };
 
 export type Reply = {
   answer: string;
@@ -15,6 +15,7 @@ export type Reply = {
   verifiedReport?: boolean;
   records?: ResultRow[];
   moreHref?: string;
+  creationCard?: { title: string; choices: { label: string; prompt: string }[]; cancelPrompt: string };
   proposals?: VisitProposal[];
   visitMessage?: VisitMessageDraft;
   groups?: { label: string; count: number; records: ResultRow[]; moreHref?: string }[];
