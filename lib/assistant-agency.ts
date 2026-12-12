@@ -85,6 +85,10 @@ const agencyPlanSchema = z.object({
   alsoRankBy: z.enum(rankingMetrics).nullish(),
   contact: z.boolean().default(false),
   own: z.boolean().default(false),
+  // "Dernier client ajouté", "mes 5 derniers clients": only the N most recently created clients.
+  latest: z.number().int().min(1).max(50).nullish(),
+  // "Clients que j'ai ajoutés": clients whose record was created by the signed-in user.
+  addedByMe: z.boolean().default(false),
   inactivity: inactivityInput.nullish(),
   unfollowedSince: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   unfollowedUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -133,6 +137,7 @@ Fields:
 - listingQuery: for a listings lookup with a specific property title or reference, copy the requested title or reference. Never turn it into the entire inventory.
 - listingScope: required for listings with a personal profile. Use "agency" for the shared catalogue or inventory that includes properties managed by others. Use "own" for the signed-in user’s assigned properties.
 - client: copy the name, full telephone number including country code, or CRM reference of the specific client whenever the user asks what that person is looking for, their budget, preferences, file or contact information. Use intent clients and set client even when the word client is omitted. A named-client question must never become a portfolio-wide list. Do not confuse the client with their agent. city is only a location filter explicitly requested by the user, not the client's search criteria.
+- latest: for the most recent, newest or last added client(s) set latest to the requested number, 1 for a singular request (the last client, le dernier client); otherwise null. addedByMe: true only when the user asks about clients they themselves added, created or entered (I added, j'ai ajouté, zedt); it refers to who created the record, not to the assigned agent. Without such wording (the last client added, le dernier client ajouté) addedByMe is false and own stays false unless they say my/mes. A request for my N last clients (mes 5 derniers clients) uses own true and latest N. 
 - status: one of ${statuses.join(", ")}. count: true when asking for a number of records rather than a list.
 - contact: true only if specifically asking for the named client's contact information.
 - calendarDay: for a planning or visit lookup on an explicit calendar date, supply YYYY-MM-DD, using the year of todayInAlgiers when omitted. Choose visits for a planning request. Use status SCHEDULED for planned visits unless a different status is explicitly requested.
@@ -163,11 +168,12 @@ const compactReportProperties = {
   personal: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false, required: ["text", "delayMinutes", "date", "time"], properties: { text: nullableText, date: nullableText, time: nullableText, delayMinutes: { type: ["number", "null"] } } }] },
   intent: { type: "string", enum: [...datasets, "other"] },
   language: { type: "string", enum: ["fr", "en", "ar", "darija"] },
-  ...Object.fromEntries(["own", "groupByAgent", "count", "contact", "useClientContext", "continuePipeline", "assignVisit", "visitForSelf"].map(key => [key, { type: "boolean" }])),
+  ...Object.fromEntries(["own", "addedByMe", "groupByAgent", "count", "contact", "useClientContext", "continuePipeline", "assignVisit", "visitForSelf"].map(key => [key, { type: "boolean" }])),
   ...Object.fromEntries(["agent", "client", "city", "calendarDay", "unfollowedSince", "unfollowedUntil", "closedSince", "closedUntil", "listingQuery", "visitAgent", "visitAssignmentEvidence", "requestTarget", "archiveReason"].map(key => [key, nullableText])),
   confirmation: { anyOf: [{ type: "null" }, visitContinuationOutput.schema.properties.confirmation] },
   archiveEntity: { anyOf: [{ type: "string", enum: ["CLIENT", "LISTING"] }, { type: "null" }] },
   status: { anyOf: [{ type: "string", enum: [...statuses] }, { type: "null" }] },
+  latest: { type: ["number", "null"] },
   period: { type: "string", enum: ["today", "yesterday", "tomorrow", "week", "last_week", "month", "last_month", "year", "last_year", "all"] },
   inactivity: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false, required: ["amount", "unit"], properties: { amount: { type: "number" }, unit: { type: "string", enum: ["days", "weeks", "months", "years"] } } }] },
   pipeline: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false,
@@ -184,7 +190,8 @@ const compactReportOutput = { name: "crm_request", schema: { type: "object", add
 
 async function interpretReadReport(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
   const report = await askModel(
-    `Classify the latest CRM request by its actual capability, not by a word shared with earlier messages. Return one JSON object. intent must be one of ${datasets.join(", ")}, or other. The language field is REQUIRED and MUST match the latest message (English=en, French=fr, Arabic=ar, Algerian Darija/Arabizi=darija), regardless of UI or history language. Use null for absent nullable fields and false for absent boolean fields. Read fields: language (fr/en/ar/darija), own, agent, groupByAgent, client, city, count, contact, status, calendarDay, period, inactivity, unfollowedSince, unfollowedUntil. Never classify a requested write as a read-only list merely because its capability is not a report. ` +
+    `Classify the latest CRM request by its actual capability, not by a word shared with earlier messages. Return one JSON object. intent must be one of ${datasets.join(", ")}, or other. The language field is REQUIRED and MUST match the latest message (English=en, French=fr, Arabic=ar, Algerian Darija/Arabizi=darija), regardless of UI or history language. Use null for absent nullable fields and false for absent boolean fields. Read fields: language (fr/en/ar/darija), own, addedByMe, latest, agent, groupByAgent, client, city, count, contact, status, calendarDay, period, inactivity, unfollowedSince, unfollowedUntil. ` +
+    "latest: for the most recent, newest or last added client(s) set latest to the requested number, 1 for a singular request (the last client, le dernier client); otherwise null. addedByMe: true only when the user asks about clients they themselves added, created or entered (I added, j'ai ajouté, zedt); it refers to who created the record, not to the assigned agent. Without such wording (the last client added, le dernier client ajouté) addedByMe is false and own stays false unless they say my/mes. A request for my N last clients (mes 5 derniers clients) uses own true and latest N. " + `Never classify a requested write as a read-only list merely because its capability is not a report. ` +
     "sales_history is the authoritative report for closed-deal counts, transaction amounts and recorded commissions, including agent comparisons, combinations of these measures and sale/rental separation. ALWAYS choose sales_history instead of analytics for those reports; set groupByAgent=true for agent comparisons. It reads closed deals including archived properties: sales of an agent during a calendar month/year, who sold a property reference, historical commissions or past transactions. Set agent to the named agent, listingQuery to the exact property reference, closedSince and closedUntil YYYY-MM-DD to the first and last inclusive days of an explicit period. Preserve both month and year from the request, use period for relative dates. Never confuse a question about a past sale with an action to close a deal. " +
     "visit_feedback records the client’s reaction after a visit and/or schedules their next follow-up. For that intent provide pipeline: outcome INTERESTED/NOT_INTERESTED/UNDECIDED, note a faithful summary, reminderHours a relative number of hours or reminderDate YYYY-MM-DD plus reminderTime HH:mm. Do not invent values. approve_negotiation validates a pending negotiation (manager only); begin_closing starts closing an active negotiation; record_deposit records an explicitly received deposit with depositAmount DZD, paymentDate YYYY-MM-DD and paymentMethod Espèces/Versement/Chèque, never performs payment. open_negotiation creates a new negotiation for an explicitly requested client/property; it is a write, never a negotiations report. close_deal closes an existing negotiation: pipeline.finalPrice is DZD and pipeline.commissionPercentage a percentage. For these actions identify client by explicit phone/name/reference, and listingQuery by an explicit property reference; omit context identifiers not stated. " +
     "archive_requests only LISTS pending archiving requests. archive_client requests archiving ONE existing client (identify in client); archive_listing requests archiving ONE property (listingQuery). A user asking to submit an archive request is asking for archive_client/archive_listing, NOT to review or list requests. approve_archive and reject_archive are management decisions on an ALREADY pending archive request: set requestTarget to its exact client/property reference or request ID, archiveEntity CLIENT/LISTING when known, archiveReason to the user-provided reason/note. New-property review is separate: pending_listings lists properties awaiting final validation; validate_listing accepts a new property and generates its CRM reference; reject_listing returns a property to NEUTRAL/unvalidated, never archives it. For these operations set listingQuery to the exact provided title/reference/ID. Only use approve_archive/reject_archive when the request is explicitly about ARCHIVING, never for validation of a newly added property. " +
@@ -522,8 +529,11 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   const owner = (agent: unknown) => names.get(String(agent)) || (agent
     ? say("Agent non identifié", "Unknown agent", "موظف غير معروف", "Agent machi ma3rouf")
     : say("Non attribué", "Unassigned", "بلا موظف", "Bla agent"));
+  // Client cards show the agent only when it is a known employee, never "Non attribué" or "Agent non identifié".
+  // An assistant does not see who a client was dispatched to.
+  const knownOwner = (agent: unknown) => access.role === "ASSISTANT" || !agent ? undefined : names.get(String(agent)) || undefined;
   const catalogue = plan.intent === "listings" && personal && (plan.listingScope === "agency" || access.role === "VIEWER" || access.role === "ASSISTANT");
-  const scope = employee && !catalogue ? name(employee) : agency;
+  let scope = employee && !catalogue ? name(employee) : agency;
   const exactDay = plan.intent === "visits" ? plan.calendarDay : null;
   let date = periodBounds(plan.period, new Date());
   if (exactDay) {
@@ -737,9 +747,19 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   const identityLookup = Boolean(plan.client) && !plan.groupByAgent && (plan.intent === "clients" || plan.intent === "hot") && isAgencyScope(access);
   // "Non dispatchés / non attribués / sans agent": only clients with no assigned agent (managers only).
   const unassignedOnly = isAgencyScope(access) && !identityLookup && !plan.groupByAgent && !employee && unassignedClientsQuestion.test(normalize(question));
+  // "Clients que j'ai ajoutés": the records this user created. Managers see all of them; a personal
+  // profile keeps its usual access on top of it.
+  const addedByMe = plan.addedByMe && !identityLookup && !plan.groupByAgent && ["clients", "hot"].includes(plan.intent);
+  const latest = !identityLookup && !plan.count && ["clients", "hot"].includes(plan.intent) ? plan.latest ?? undefined : undefined;
+  // An assistant's own clients are those assigned to them or that they entered for other agents: say so.
+  if (employee && access.role === "ASSISTANT" && !addedByMe && !plan.groupByAgent) {
+    scope += " · " + say("tes clients et ceux que tu as saisis", "your clients and those you entered", "زبائنك واللي أدخلتهم", "les clients ta3ek w li dkhaltehom");
+  }
   const filter = identityLookup ? clientIdentityFilter(plan.client!) : {
     archived: plan.status === "ARCHIVED" ? true : { $ne: true },
+    ...(addedByMe ? { createdBy: access.userId } : {}),
     ...(plan.groupByAgent ? { assignedAgent: { $in: agents.map((agent) => agent._id) } }
+      : addedByMe && !personal ? {}
       : employee ? access.role === "ASSISTANT"
         ? { $and: [{ $or: [{ assignedAgent: employee._id }, { createdBy: access.userId }] }] }
         : { assignedAgent: employee._id } : unassignedOnly ? { assignedAgent: null } : {}),
@@ -772,7 +792,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     _id: string; firstName?: string; lastName?: string; referenceCode?: string; assignedAgent?: string;
     type?: string; clientTemperature?: string; city?: string; phone?: string; email?: string;
     lastContactedAt?: Date; budgetMin?: number; budgetMax?: number; priceCurrency?: string; wantedPropertyType?: string;
-    preferredLocation?: string; wantedArea?: number; wantedAreaMin?: number; rooms?: number;
+    preferredLocation?: string; wantedArea?: number; wantedAreaMin?: number; rooms?: number; createdAt?: Date;
   };
   const profileFields = { lastContactedAt: 1, budgetMin: 1, budgetMax: 1, priceCurrency: 1,
     wantedPropertyType: 1, preferredLocation: 1, wantedArea: 1, wantedAreaMin: 1, rooms: 1 };
@@ -781,16 +801,17 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     ...(plan.client ? profileFields : {}),
     ...(plan.intent === "unfollowed" ? { lastContactedAt: 1 } : {}),
     ...(plan.contact ? { phone: 1, email: 1 } : {}),
+    ...(latest ? { ...profileFields, phone: 1, createdAt: 1 } : {}),
   };
   const clients = plan.intent !== "unfollowed"
-    ? await Client.find(filter).collation(assistantNameCollation).select(fields).sort({ createdAt: -1 }).lean<ClientRow[]>()
+    ? await Client.find(filter).collation(assistantNameCollation).select(fields).sort({ createdAt: -1, _id: -1 }).limit(latest ?? 0).lean<ClientRow[]>()
     : await Client.aggregate<ClientRow>(unfollowedClientStages(filter, contactWindow, fields)).collation(assistantNameCollation);
   if (plan.intent === "unfollowed") {
     const rows = clients.map((client) => ({
       label: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode || clientLabel,
       detail: [
         client.referenceCode,
-        owner(client.assignedAgent),
+        knownOwner(client.assignedAgent),
         client.lastContactedAt
           ? say("Dernier suivi", "Last follow-up", "آخر متابعة", "Dernier suivi") + " · " + stamp(client.lastContactedAt)
           : say("Aucun contact enregistré", "No contact recorded", "لا يوجد تواصل مسجل", "Ma kayench contact enregistré"),
@@ -810,7 +831,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   }
   // Resolve a named client from the authorized result set if the model omitted its name.
   const normalizedQuestion = normalize(question);
-  const named = !plan.client && !plan.groupByAgent && plan.intent === "clients" && !plan.count
+  const named = !plan.client && !latest && !plan.groupByAgent && plan.intent === "clients" && !plan.count
     ? clients.filter((client) => {
       const fullName = [client.firstName, client.lastName].filter(Boolean).join(" ");
       return [client.firstName && client.lastName ? fullName : undefined, client.referenceCode]
@@ -819,10 +840,11 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     : [];
   const rowFor = (client: ClientRow) => ({
     label: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode || clientLabel,
-    detail: [client.referenceCode, owner(client.assignedAgent), client.city, client.clientTemperature, client.type,
+    detail: [[client.firstName, client.lastName].some(Boolean) ? client.referenceCode : undefined, knownOwner(client.assignedAgent), client.city, client.clientTemperature, client.type,
       client.wantedPropertyType, typeof client.budgetMax === "number" ? `${client.budgetMax} ${client.priceCurrency || "DZD"}` : undefined,
       client.lastContactedAt ? say("Dernier contact", "Last contact", "آخر تواصل", "Dernier contact") + " : " + stamp(client.lastContactedAt) : undefined,
-      client.phone, client.email].filter(Boolean).join(" · "),
+      client.phone, client.email,
+      latest && client.createdAt ? say("Ajouté le", "Added on", "أضيف في", "Tzad nhar") + " " + stamp(client.createdAt) : undefined].filter(Boolean).join(" · "),
     href: `/dashboard/clients/${client._id}`,
     clientId: String(client._id),
   });
@@ -855,6 +877,36 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       ].join("\n"),
       records: [rowFor(client)],
       clientContextId: String(client._id),
+    };
+  }
+  if (latest) {
+    const who = addedByMe ? say("ajouté par toi", "added by you", "أضفته أنت", "li zedtou nta") : scope;
+    if (!clients.length) {
+      return { answer: say(`Aucun client trouvé (${who}).`, `No client found (${who}).`, `لا يوجد زبون (${who}).`, `Ma l9it hata client (${who}).`) };
+    }
+    if (latest === 1) {
+      const client = clients[0];
+      const missing = say("non renseigné", "not recorded", "غير مسجل", "machi renseigné");
+      const currency = client.priceCurrency || "DZD";
+      const budget = [client.budgetMin, client.budgetMax].map((value) => typeof value === "number" ? `${value.toLocaleString("fr-FR")} ${currency}` : missing).join(" → ");
+      return {
+        answer: [
+          `${say("Dernier client ajouté", "Last client added", "آخر زبون مضاف", "Dernier client li tzad")} · ${who}`,
+          [rowFor(client).label, client.referenceCode].filter((value, index, all) => value && all.indexOf(value) === index).join(" · "),
+          `${say("Téléphone", "Phone", "الهاتف", "Téléphone")} : ${client.phone || missing}`,
+          `${say("Type", "Type", "النوع", "Type")} : ${[client.type, client.wantedPropertyType].filter(Boolean).join(" · ") || missing}`,
+          `${say("Budget", "Budget", "الميزانية", "Budget")} : ${budget}`,
+          `${say("Secteur", "Area", "المنطقة", "Secteur")} : ${[client.city, client.preferredLocation].filter(Boolean).join(" · ") || missing}`,
+          `${say("Ajouté le", "Added on", "أضيف في", "Tzad nhar")} : ${stamp(client.createdAt) || missing}`,
+          ...(knownOwner(client.assignedAgent) ? [`${say("Agent", "Agent", "الموظف", "Agent")} : ${knownOwner(client.assignedAgent)}`] : []),
+        ].join("\n"),
+        records: [rowFor(client)],
+        clientContextId: String(client._id),
+      };
+    }
+    return {
+      answer: `${clients.length} · ${say("Derniers clients ajoutés", "Latest clients added", "آخر الزبائن المضافين", "Derniers clients li tzadou")} · ${who}`,
+      records: clients.map(rowFor),
     };
   }
   if (!plan.groupByAgent) {

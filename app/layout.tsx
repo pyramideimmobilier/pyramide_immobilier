@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Montserrat } from "next/font/google";
 import "./globals.css";
@@ -26,6 +26,9 @@ const montserrat = Montserrat({
   weight: ["400", "700"],
   display: "swap", // Optional: improves loading experience
 });
+
+// viewport-fit=cover lets the assistant pad its input bar above the iPhone home indicator.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export const metadata: Metadata = {
   title: "Pyramide Immobilier",
