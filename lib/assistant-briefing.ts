@@ -1,4 +1,5 @@
 import { pluralize } from "@/lib/pluralize";
+import { followUpWindowStart } from "@/lib/assistant-followup-window";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { Client, FollowUp, Listing, Negotiation, Task, Visit } from "@/models";
 
@@ -43,7 +44,7 @@ export async function dailyAssistantPlan(scope: AssistantScope, language: "fr" |
     Visit.find({ ...own, status: "SCHEDULED", scheduledAt: { $gte: start, $lt: nextDay } })
       .populate("client", "firstName lastName referenceCode").populate("listing", "title referenceCode")
       .populate("agent", "firstname lastname").sort({ scheduledAt: 1 }).lean(),
-    FollowUp.find({ ...(isAgencyScope(scope) && teamFollowUps ? {} : { agent: scope.userId }), status: { $in: ["PENDING", "OVERDUE"] }, reminderAt: { $lt: nextDay } })
+    FollowUp.find({ ...(isAgencyScope(scope) && teamFollowUps ? {} : { agent: scope.userId }), status: { $in: ["PENDING", "OVERDUE"] }, reminderAt: { $gte: followUpWindowStart(now), $lt: nextDay } })
       .populate("client", "firstName lastName referenceCode").populate("agent", "firstname lastname")
       .sort({ reminderAt: 1 }).lean(),
     Task.find({ ...own, status: { $in: ["PENDING", "IN_PROGRESS"] }, dueDate: { $lt: nextDay } }).sort({ dueDate: 1 }).lean(),

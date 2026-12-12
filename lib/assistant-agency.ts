@@ -8,6 +8,7 @@ import { draftAssistantClientMessage } from "@/lib/assistant-client-message";
 import { reviewAssistantArchive } from "@/lib/assistant-archive-review";
 import { archiveAssistantListing } from "@/lib/assistant-listing-actions";
 import { archiveAssistantClient } from "@/lib/assistant-client-actions";
+import { followUpWindowStart } from "@/lib/assistant-followup-window";
 import { inactivityInput, inactivityWindow, unfollowedClientStages } from "@/lib/assistant-inactivity";
 import { answerDashboardQuestion } from "@/lib/assistant-dashboard";
 import { askModel, AssistantUnavailable } from "@/lib/assistant-model";
@@ -279,6 +280,15 @@ function periodBounds(period: AgencyPlan["period"], now: Date) {
   }
   const boundary = (date: Date) => fromZonedTime(date.toISOString().slice(0, 10) + "T00:00:00", timeZone);
   return { $gte: boundary(start), $lt: boundary(end) };
+}
+
+// Per-agent client lists show at most 10 clients, with a link to the full filtered clients page.
+const AGENT_CLIENT_PREVIEW = 10;
+function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; moreHref?: string } {
+  return {
+    records: records.slice(0, AGENT_CLIENT_PREVIEW),
+    ...(records.length > AGENT_CLIENT_PREVIEW ? { moreHref: "/dashboard/clients?agentId=" + String(agentId) } : {}),
+  };
 }
 
 export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
@@ -588,7 +598,9 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       : undefined;
     const filter = { ...agentFilter, ...dateFilter(when), ...state(statuses),
       ...(relatedClients ? { client: { $in: relatedClients.map((client) => client._id) } } : {}),
-      ...(plan.intent === "visits" && plan.status === "SCHEDULED" && !date ? { scheduledAt: { $gte: new Date() } } : {}) };
+      ...(plan.intent === "visits" && plan.status === "SCHEDULED" && !date ? { scheduledAt: { $gte: new Date() } } : {}),
+      // Relances: only the last 3 months, even when an older period is requested.
+      ...(plan.intent === "followups" ? { $and: [{ [when]: { $gte: followUpWindowStart() } }] } : {}) };
     const visitSummary = (total: number) => {
       if (!personal) return `${period} · ${total} ${plan.intent === "visits" ? pluralize(total, say("visite", "visit", "زيارة", "visite"), say("visites", "visits", "زيارات", "visites"), plan.language === "en" ? "en" : "fr") : label.toLocaleLowerCase()}`;
       const header = say("Votre planning", "Your schedule", "جدولك", "Planning ta3ek");
@@ -714,7 +726,10 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
 
   const agents = plan.groupByAgent ? employees.filter((item) => item.role === "AGENT" || item.role === "MANAGER") : [];
   const clientLabel = say("Clients", "Clients", "الزبائن", "Clients");
-  const filter = {
+  // Looking up one named client (phone, reference or name): managers search the whole agency, archived included,
+  // and filters the AI may have guessed (own, period, city, status) must not hide the client.
+  const identityLookup = Boolean(plan.client) && !plan.groupByAgent && (plan.intent === "clients" || plan.intent === "hot") && isAgencyScope(access);
+  const filter = identityLookup ? clientIdentityFilter(plan.client!) : {
     archived: plan.status === "ARCHIVED" ? true : { $ne: true },
     ...(plan.groupByAgent ? { assignedAgent: { $in: agents.map((agent) => agent._id) } }
       : employee ? access.role === "ASSISTANT"
@@ -780,7 +795,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       answer: summary,
       groups: agents.map((agent) => {
         const matching = clients.flatMap((client, index) => String(client.assignedAgent) === String(agent._id) ? [rows[index]] : []);
-        return { label: name(agent), count: matching.length, records: plan.count ? [] : matching };
+        return { label: name(agent), count: matching.length, ...agentClientPreview(agent._id, plan.count ? [] : matching) };
       }),
     };
   }
@@ -846,7 +861,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     answer: `${clients.length} · ${label} · ${say("Par agent", "By agent", "حسب الوكيل", "Par agent")} · ${period}`,
     groups: agents.sort((a, b) => name(a).localeCompare(name(b))).map((agent) => {
       const rows = clientsByAgent.get(String(agent._id)) ?? [];
-      return { label: name(agent), count: rows.length, records: plan.count ? [] : rows.map(rowFor) };
+      return { label: name(agent), count: rows.length, ...agentClientPreview(agent._id, plan.count ? [] : rows.map(rowFor)) };
     }),
   };
 }

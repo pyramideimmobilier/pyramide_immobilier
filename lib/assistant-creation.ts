@@ -70,6 +70,23 @@ function nested(value: unknown) {
   return result.success ? result.data : {};
 }
 
+// Client types accepted in any language the agents use; the model sometimes returns French words or lowercase values.
+const clientTypeWords: [RegExp, string][] = [
+  [/\b(buyer|acheteu[rs]e?|acqu[eé]reur)\b|مشتر/iu, "BUYER"],
+  [/\b(seller|vendeu[rs]e?)\b|بائع/iu, "SELLER"],
+  [/\b(renter|tenant|locataire)\b|مستأجر/iu, "RENTER"],
+  [/\b(investor|investisseu[rs]e?)\b|مستثمر/iu, "INVESTOR"],
+  [/\b(intermediary|interm[eé]diaire|courtier|broker|samsar|simsar)\b|سمسار|وسيط/iu, "INTERMEDIARY"],
+];
+const clientTypes = ["BUYER", "SELLER", "RENTER", "INVESTOR", "INTERMEDIARY"];
+function clientTypeFrom(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const upper = value.trim().toUpperCase();
+  if (clientTypes.includes(upper)) return upper;
+  return clientTypeWords.find(([pattern]) => pattern.test(value))?.[1];
+}
+const noNotesReply = /^\s*(?:-\s*)?(?:(?:il\s+)?(?:n['’]?\s*)?y\s*a\s*pas\s*(?:de\s*)?notes?|pas\s*de\s*notes?|aucune?\s*notes?|rien|none|no\s*notes?|n\/?a|—|-)\s*\.?\s*$/iu;
+
 export async function createFromAssistant(
   scope: AssistantScope,
   intent: CreationIntent,
@@ -98,7 +115,21 @@ export async function createFromAssistant(
     const points = patch.extraNotes.split(/\r?\n/).map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean);
     patch.extraNotes = [...new Set(points)].map((point) => `- ${point}`).join("\n");
   }
+  if (intent === "create_client") {
+    // Type: accept "acheteur", "buyer"… and fall back to the user's own words when the model missed it.
+    const type = clientTypeFrom(patch.type) ?? (previous?.intent === intent && !saved.type ? clientTypeFrom(question) : undefined);
+    if (type) patch.type = type; else delete patch.type;
+    // Notes are optional: join list answers, and treat "pas de note" / "none" as no notes.
+    if (Array.isArray(patch.extraNotes)) patch.extraNotes = patch.extraNotes.filter((item) => typeof item === "string").map((item) => `- ${item.replace(/^\s*-\s*/, "")}`).join("\n");
+    if (typeof patch.extraNotes !== "string" || !patch.extraNotes.trim() || noNotesReply.test(patch.extraNotes)) delete patch.extraNotes;
+  }
   const data = { ...saved, ...patch };
+  if (intent === "create_client") {
+    // Repair a draft saved before this fix.
+    const savedType = clientTypeFrom(data.type);
+    if (savedType) data.type = savedType; else delete data.type;
+    if (typeof data.extraNotes !== "string") delete data.extraNotes;
+  }
   for (const key of ["location", "features"]) {
     if (patch[key] !== undefined) data[key] = { ...nested(saved[key]), ...nested(patch[key]) };
   }
@@ -133,18 +164,30 @@ export async function createFromAssistant(
 
   const missing = (paths: string[]) => ({
     answer: copy("Il me faut encore", "I still need", "أحتاج أيضًا إلى", "Mazal khasni") + "\n" +
-      [...new Set(paths)].map((path) => `• ${labels[path]?.[index] ?? path}`).join("\n"),
+      [...new Set(paths)].map((path) => `• ${labels[path]?.[index] ?? copy(`une valeur valide pour « ${path} »`, `a valid value for "${path}"`, `قيمة صحيحة لـ «${path}»`, `valeur valide l « ${path} »`)}`).join("\n"),
     creationContext,
   });
   const invalid = (error: z.ZodError) => missing(error.issues.map((issue) => issue.path.join(".")));
   const failure = (message?: string) => ({ answer: message || copy("L’enregistrement a échoué. Réessayez.", "Could not save the record. Try again.", "تعذر الحفظ. حاول مجددًا.", "Ma tsajlech. 3awed jarrab."), creationContext });
 
   if (intent === "create_client") {
-    const parsed = clientSchema.safeParse({
+    // Main's rule: a broker (intermédiaire) is saved as profile BROKER with type BUYER.
+    const clientInput = {
       ...normalized, profileKind: normalized.type === "INTERMEDIARY" ? "BROKER" : "INDIVIDUAL",
+      ...(normalized.type === "INTERMEDIARY" ? { type: "BUYER" } : {}),
       leadSource: normalized.leadSource,
-    });
-    const paths = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join("."));
+    };
+    let parsed = clientSchema.safeParse(clientInput);
+    // Only phone, type and lead source are required. Drop any other field the model filled badly instead of asking for it.
+    const requiredClientFields = new Set(["phone", "type", "leadSource", "profileKind"]);
+    if (!parsed.success) {
+      const optionalIssues = parsed.error.issues.map((issue) => String(issue.path[0])).filter((key) => !requiredClientFields.has(key));
+      if (optionalIssues.length) {
+        for (const key of optionalIssues) { delete (clientInput as Record<string, unknown>)[key]; delete data[key]; }
+        parsed = clientSchema.safeParse(clientInput);
+      }
+    }
+    const paths = parsed.success ? [] : parsed.error.issues.map((issue) => String(issue.path[0]));
     if (paths.length || !parsed.success) return missing(paths);
     const result = await createClient(parsed.data);
     if (!result.success || !result.data) return failure(result.error?.message);

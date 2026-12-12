@@ -138,6 +138,11 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
                     <section key={index}>
                       <h3 className="border-b py-2 font-semibold">{group.label} · {group.count}</h3>
                       {!!group.records.length && <ResultList records={group.records} />}
+                      {group.moreHref && (
+                        <Link href={group.moreHref} className="mt-2 inline-block text-sm font-medium underline underline-offset-4">
+                          {"Voir plus (" + (group.count - group.records.length) + ")"}
+                        </Link>
+                      )}
                     </section>
                   ))}
                 </div>

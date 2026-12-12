@@ -16,7 +16,7 @@ export type Reply = {
   records?: ResultRow[];
   proposals?: VisitProposal[];
   visitMessage?: VisitMessageDraft;
-  groups?: { label: string; count: number; records: ResultRow[] }[];
+  groups?: { label: string; count: number; records: ResultRow[]; moreHref?: string }[];
 };
 
 type Message = Reply & { question: string };
