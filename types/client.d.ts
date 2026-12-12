@@ -24,6 +24,7 @@ export type ClientInput = {
   budgetMax?: number;
   priceCurrency?: "DZD" | "EUR" | "USD";
   wantedArea?: number;
+  wantedAreaMin?: number;
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
   rooms?: number;
@@ -51,6 +52,7 @@ export type ClientUpdateInput = {
   budgetMax?: number;
   priceCurrency?: "DZD" | "EUR" | "USD";
   wantedArea?: number;
+  wantedAreaMin?: number;
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
   rooms?: number;
