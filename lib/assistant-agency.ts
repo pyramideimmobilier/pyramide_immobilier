@@ -726,7 +726,10 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
 
   const agents = plan.groupByAgent ? employees.filter((item) => item.role === "AGENT" || item.role === "MANAGER") : [];
   const clientLabel = say("Clients", "Clients", "الزبائن", "Clients");
-  const filter = {
+  // Looking up one named client (phone, reference or name): managers search the whole agency, archived included,
+  // and filters the AI may have guessed (own, period, city, status) must not hide the client.
+  const identityLookup = Boolean(plan.client) && !plan.groupByAgent && (plan.intent === "clients" || plan.intent === "hot") && isAgencyScope(access);
+  const filter = identityLookup ? clientIdentityFilter(plan.client!) : {
     archived: plan.status === "ARCHIVED" ? true : { $ne: true },
     ...(plan.groupByAgent ? { assignedAgent: { $in: agents.map((agent) => agent._id) } }
       : employee ? access.role === "ASSISTANT"
