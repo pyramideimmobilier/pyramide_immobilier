@@ -70,7 +70,9 @@ export async function dailyAssistantPlan(scope: AssistantScope, language: "fr" |
       label: isAgencyScope(scope) && !teamFollowUps ? say("Mes relances", "My follow-ups", "متابعاتي", "Les relances ta3i") : say("Relances à traiter", "Follow-ups to handle", "المتابعات المطلوبة", "Les relances li khassek"), count: followups.length,
       records: followups.map((item) => ({
         label: when(item.reminderAt) + " · " + (item.title || name(item.client)),
-        detail: item.note || name(item.client), href: "/dashboard/schedule",
+        detail: item.note || name(item.client),
+        // Open the follow-up's client file directly (it lists that client's relances).
+        href: item.client?._id ? `/dashboard/clients/${String(item.client._id)}` : item.listing ? `/dashboard/follow-ups/${String(item.listing)}` : "/dashboard/follow-ups",
       })),
     },
     {

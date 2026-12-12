@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUp, Bell, CalendarDays, Flame, House, Plus, Send, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { ArrowUp, Bell, ChevronRight, CalendarDays, Flame, House, Plus, Send, Sparkles, Users, type LucideIcon } from "lucide-react";
 import { canUseAssistantOperations, isElevatedRole, ROLE_LABELS } from "@/constants/values";
 import { Button } from "@/components/ui/button";
 import { useAssistant, type Reply, type ResultRow } from "./AssistantContext";
@@ -207,11 +207,22 @@ function ResultList({ records, onSend, disabled }: { records: ResultRow[]; onSen
     <ul aria-label="Résultats du CRM" className="mt-2 divide-y divide-border/60">
       {records.map((record, index) => record.clientId ? <AssistantClientResult key={record.clientId} record={record} />
         : record.kind === "listing" ? <ListingCard key={index} record={record} onSend={onSend} disabled={disabled} /> : (
-        <li key={index} className="flex flex-wrap justify-between gap-x-3 py-2">
+        <li key={index}>
           {record.href ? (
-            <Link className="font-medium underline-offset-4 hover:underline" href={record.href}>{record.label}</Link>
-          ) : <span className="font-medium">{record.label}</span>}
-          <span className="text-muted-foreground">{record.detail}</span>
+            // The whole row is the link, so a click anywhere opens the record.
+            <Link href={record.href} className="-mx-2 flex flex-wrap items-center justify-between gap-x-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="font-medium">{record.label}</span>
+              <span className="flex items-center gap-1 text-muted-foreground">
+                {record.detail}
+                <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+              </span>
+            </Link>
+          ) : (
+            <div className="flex flex-wrap justify-between gap-x-3 py-2">
+              <span className="font-medium">{record.label}</span>
+              <span className="text-muted-foreground">{record.detail}</span>
+            </div>
+          )}
         </li>
       ))}
     </ul>
