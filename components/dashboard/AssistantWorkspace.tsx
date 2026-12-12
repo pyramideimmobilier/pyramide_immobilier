@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Maximize2, MoreHorizontal, Pin, Plus, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAssistant } from "./AssistantContext";
@@ -77,6 +78,8 @@ export function FloatingAssistant() {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
   const { newConversation, pending, loading, activeId } = useAssistant();
+  // On the assistant page itself the button would only cover the chat and its send button.
+  const onAssistantPage = usePathname() === "/dashboard/assistant";
   async function openNewConversation() {
     if (opening || pending || loading) return;
     setOpening(true);
@@ -86,6 +89,7 @@ export function FloatingAssistant() {
       else setOpenError("Impossible d’ouvrir une nouvelle conversation. Réessayez.");
     } finally { setOpening(false); }
   }
+  if (onAssistantPage) return null;
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (next) void openNewConversation(); else setOpen(false); }} modal={false}>
       {openError && <p role="alert" className="fixed right-4 bottom-20 z-50 max-w-xs rounded-lg border bg-card p-3 text-sm text-destructive">{openError}</p>}

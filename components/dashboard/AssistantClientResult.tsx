@@ -78,9 +78,9 @@ export function AssistantClientResult({ record }: { record: ResultRow }) {
         className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-1 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
         <span className="flex min-w-0 flex-1 items-center gap-2 font-medium">
           <ChevronDown className={open ? "size-4 shrink-0 rotate-180" : "size-4 shrink-0"} aria-hidden />
-          {record.label}
+          <span className="min-w-0 break-words">{record.label}</span>
         </span>
-        {record.detail && <span className="text-xs text-muted-foreground">{record.detail}</span>}
+        {record.detail && <span className="min-w-0 basis-full break-words pl-6 text-xs text-muted-foreground sm:basis-auto sm:pl-0">{record.detail}</span>}
       </button>
       <div id={id} hidden={!open} className="mb-2 ml-1 space-y-2 rounded-lg border bg-muted/40 p-3">
         <p className="font-medium">Critères de recherche</p>

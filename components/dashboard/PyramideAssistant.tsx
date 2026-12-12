@@ -34,7 +34,7 @@ function quickActionsFor(role: Parameters<typeof isElevatedRole>[0]): QuickActio
 }
 
 const userBubble = "ml-auto w-fit max-w-[85%] break-words rounded-2xl rounded-br-md bg-primary px-4 py-2 text-primary-foreground shadow-sm";
-const assistantBubble = "w-fit max-w-full min-w-0 rounded-2xl rounded-bl-md border border-border bg-secondary/60 p-3 text-secondary-foreground shadow-sm dark:bg-secondary";
+const assistantBubble = "w-full max-w-full min-w-0 sm:w-fit rounded-2xl rounded-bl-md border border-border bg-secondary/60 p-3 text-secondary-foreground shadow-sm dark:bg-secondary";
 
 export function PyramideAssistant({ embedded = false, conversationId, actions }: { embedded?: boolean; conversationId?: string; actions?: ReactNode }) {
   const plural = (count: number | null | undefined) => (count ?? 0) > 1 ? "s" : "";
@@ -73,7 +73,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
   return (
     <aside aria-label="Assistant Pyramide" className={embedded
       ? "flex h-full min-h-0 flex-col gap-3 p-3 text-card-foreground"
-      : "flex h-[min(70dvh,42rem)] min-h-[19rem] flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground lg:h-full lg:min-h-0"}>
+      : "flex h-[calc(100dvh-13rem)] min-h-[22rem] min-w-0 flex-col gap-3 rounded-xl border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-card-foreground sm:h-[min(70dvh,42rem)] sm:p-4 lg:h-full lg:min-h-0"}>
       <header className="flex items-center gap-3 shrink-0 border-b pb-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
           <Sparkles className="size-4" strokeWidth={1.75} aria-hidden />
@@ -82,7 +82,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
           <h2 className="font-semibold leading-tight">Assistant Pyramide</h2>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
-            <span>En ligne</span>
+            <span className="shrink-0 whitespace-nowrap">En ligne</span>
             <span aria-hidden>·</span>
             <span className="truncate">{isElevatedRole(role) ? "Données de l’agence" : "Données accessibles"} · {ROLE_LABELS[role]}</span>
           </p>
@@ -191,8 +191,8 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
           </button>
         ))}
       </div>
-      <form onSubmit={submit} className={`flex shrink-0 gap-2 ${embedded ? "" : "pr-14 sm:pr-0"}`}>
-        <Input className="min-w-0 rounded-full px-4" dir="auto" aria-label="Votre question" placeholder="Posez une question sur l’agence…" value={question} maxLength={2000} disabled={pending || loading} onChange={(event) => setQuestion(event.target.value)} />
+      <form onSubmit={submit} className="flex shrink-0 gap-2">
+        <Input className="min-w-0 flex-1 rounded-full px-4 text-base sm:text-sm" dir="auto" aria-label="Votre question" placeholder="Posez une question sur l’agence…" value={question} maxLength={2000} disabled={pending || loading} onChange={(event) => setQuestion(event.target.value)} />
         <Button type="submit" size="icon" className="shrink-0 rounded-full" aria-label="Envoyer" disabled={pending || loading || !question.trim()}>
           <ArrowUp className="size-4" aria-hidden />
         </Button>
@@ -210,17 +210,17 @@ function ResultList({ records, onSend, disabled }: { records: ResultRow[]; onSen
         <li key={index}>
           {record.href ? (
             // The whole row is the link, so a click anywhere opens the record.
-            <Link href={record.href} className="-mx-2 flex flex-wrap items-center justify-between gap-x-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
-              <span className="font-medium">{record.label}</span>
-              <span className="flex items-center gap-1 text-muted-foreground">
+            <Link href={record.href} className="-mx-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="min-w-0 break-words font-medium">{record.label}</span>
+              <span className="flex min-w-0 items-center gap-1 break-words text-xs text-muted-foreground sm:text-sm">
                 {record.detail}
                 <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
               </span>
             </Link>
           ) : (
-            <div className="flex flex-wrap justify-between gap-x-3 py-2">
-              <span className="font-medium">{record.label}</span>
-              <span className="text-muted-foreground">{record.detail}</span>
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 py-2">
+              <span className="min-w-0 break-words font-medium">{record.label}</span>
+              <span className="min-w-0 break-words text-xs text-muted-foreground sm:text-sm">{record.detail}</span>
             </div>
           )}
         </li>
