@@ -41,6 +41,7 @@ export interface IClient {
   budgetMax?: number;
   priceCurrency?: "DZD" | "EUR" | "USD";
   wantedArea?: number;
+  wantedAreaMin?: number;
   city?: string;
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
@@ -113,6 +114,7 @@ const clientSchema = new Schema<IClient>(
       default: "DZD",
     },
     wantedArea: Number,
+    wantedAreaMin: Number,
     city: String,
     wantedPropertyType: String,
     wantedLayoutNotation: { type: String, enum: ["F", "T"] },

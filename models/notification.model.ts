@@ -24,7 +24,8 @@ export type NotificationType =
   | "HOT_CLIENT_PRIORITY"
   | "FAST_TRACK_CLIENT"
   | "FAST_TRACK_LISTING"
-  | "HOT_CLIENT_INACTIVE";
+  | "HOT_CLIENT_INACTIVE"
+  | "PERSONAL_REMINDER";
 
 export type NotificationEntityType =
   | "CLIENT"
@@ -79,6 +80,7 @@ const notificationSchema = new Schema<INotification>(
         "FAST_TRACK_CLIENT",
         "FAST_TRACK_LISTING",
         "HOT_CLIENT_INACTIVE",
+        "PERSONAL_REMINDER",
       ],
       required: true,
     },
