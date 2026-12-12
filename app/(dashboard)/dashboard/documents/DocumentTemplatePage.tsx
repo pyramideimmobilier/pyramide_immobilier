@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -24,6 +25,7 @@ import {
   File,
   Search,
   FileDown,
+  History,
 } from "lucide-react";
 import {
   CATEGORY_LABELS,
@@ -86,9 +88,17 @@ export default function DocumentTemplatesPage() {
             subtitle="Générez vos documents immobiliers en quelques clics"
           />
         </div>
-        <Badge variant="outline" className="text-sm">
-          {DOCUMENT_TEMPLATES.length} modèles
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-sm">
+            {DOCUMENT_TEMPLATES.length} modèles
+          </Badge>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/dashboard/documents/history">
+              <History className="mr-2 h-4 w-4" />
+              Registre des documents
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Search */}

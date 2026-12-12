@@ -41,7 +41,8 @@ import {
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarIcon, Download, FileText, Loader2 } from "lucide-react";
+import { CalendarIcon, Download, FileText, Loader2, Printer } from "lucide-react";
+import { printDocx } from "@/lib/documents/print-docx";
 import { DocumentTemplate } from "@/lib/documents/template-config";
 import {
   generateDocument,
@@ -81,6 +82,9 @@ export function DocumentGenerationForm({
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [selectedListingId, setSelectedListingId] = useState<string>("");
+  // "pick": choose an existing client and fill from the CRM; "manual": type everything, no client record.
+  const [clientMode, setClientMode] = useState<"pick" | "manual">("pick");
+  const hasClientPicker = template.variables.some((v) => v.type === "client");
 
   // Check if template needs any entity data
   const needsClients = template.variables.some((v) => v.type === "client");
@@ -192,8 +196,24 @@ export function DocumentGenerationForm({
     if (result.success && result.data) {
       const clientData = result.data;
 
+      const fullName = [clientData.lastName, clientData.firstName].filter(Boolean).join(" ");
+      const quality: Record<string, string> = { BUYER: "Acheteur", SELLER: "Propriétaire vendeur", RENTER: "Locataire", INVESTOR: "Investisseur", INTERMEDIARY: "Intermédiaire" };
+      const exact: Record<string, string | undefined> = {
+        clientLastName: clientData.lastName,
+        clientFirstName: clientData.firstName,
+        clientFullName: fullName,
+        visitVisitor: fullName,
+        clientPhone: clientData.phone,
+        clientAddress: [clientData.preferredLocation, clientData.city].filter(Boolean).join(", ") || undefined,
+        clientQuality: quality[clientData.type as string] ?? undefined,
+      };
+
       // Autofill all client-related fields
       template.variables.forEach((variable) => {
+        if (variable.key in exact) {
+          if (exact[variable.key]) form.setValue(variable.key, exact[variable.key]);
+          return;
+        }
         if (variable.key.toLowerCase().includes("client")) {
           const key = variable.key.toLowerCase();
           if (key.includes("name") || key.includes("nom")) {
@@ -226,8 +246,25 @@ export function DocumentGenerationForm({
     if (result.success && result.data) {
       const listingData = result.data;
 
+      const rooms = listingData.features?.roomCount ? ` F${listingData.features.roomCount}` : "";
+      const price = typeof listingData.price === "number" && listingData.price > 0
+        ? `${new Intl.NumberFormat("fr-DZ").format(listingData.price)} DA` : listingData.priceLabel || "";
+      const designation = [listingData.referenceCode ? `Réf. ${listingData.referenceCode}` : "", listingData.title,
+        listingData.features?.area ? `${listingData.features.area} m²` : "", typeof listingData.features?.etage === "number" ? `étage ${listingData.features.etage}` : ""].filter(Boolean).join(" · ");
+      const exact: Record<string, string | undefined> = {
+        propertyNature: `${listingData.propertyTypeCustom || listingData.propertyType || ""}${rooms}`.trim(),
+        propertyLocation: [listingData.location?.address, listingData.location?.district, listingData.location?.city].filter(Boolean).join(", "),
+        propertyDesignation: designation,
+        propertyDesignationVisit: designation,
+        propertyPrice: price,
+      };
+
       // Autofill all listing-related fields
       template.variables.forEach((variable) => {
+        if (variable.key in exact) {
+          if (exact[variable.key]) form.setValue(variable.key, exact[variable.key]);
+          return;
+        }
         if (
           variable.key.toLowerCase().includes("listing") ||
           variable.key.toLowerCase().includes("bien") ||
@@ -293,6 +330,32 @@ export function DocumentGenerationForm({
     });
   };
 
+  const [printing, setPrinting] = useState(false);
+  const docxBlob = () => {
+    const bytes = Uint8Array.from(atob(generatedDoc!.docxBase64), (char) => char.charCodeAt(0));
+    return new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  };
+  const handleDownload = () => {
+    if (!generatedDoc) return;
+    const url = URL.createObjectURL(docxBlob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${generatedDoc.filename}.docx`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const handlePrint = async () => {
+    if (!generatedDoc) return;
+    setPrinting(true);
+    try {
+      await printDocx(docxBlob());
+    } catch {
+      toast.error("Impression impossible", { description: "Téléchargez le document Word et imprimez-le depuis Word." });
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const handleClose = () => {
     form.reset();
     setGeneratedDoc(null);
@@ -321,8 +384,23 @@ export function DocumentGenerationForm({
         ) : !generatedDoc ? (
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+              {hasClientPicker && (
+                <div role="radiogroup" aria-label="Informations du client" className="grid grid-cols-2 gap-1 rounded-lg border p-1">
+                  {([["pick", "Choisir un client"], ["manual", "Saisir les informations"]] as const).map(([mode, label]) => (
+                    <button key={mode} type="button" role="radio" aria-checked={clientMode === mode}
+                      onClick={() => { setClientMode(mode); if (mode === "manual") setSelectedClientId(""); }}
+                      className={cn("rounded-md px-3 py-2 text-sm font-medium transition-colors", clientMode === mode ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-4">
-                {template.variables.map((variable) => (
+                {template.variables
+                  // In manual mode the client picker disappears; a picker that is also a document field becomes a text box.
+                  .filter((variable) => !(clientMode === "manual" && variable.type === "client" && variable.placeholder === "{{CLIENT_PICK}}"))
+                  .map((variable) => clientMode === "manual" && variable.type === "client" ? { ...variable, type: "text" as const } : variable)
+                  .map((variable) => (
                   <FormField
                     key={variable.key}
                     control={form.control}
@@ -567,20 +645,25 @@ export function DocumentGenerationForm({
             <div className="text-center space-y-2">
               <FileText className="h-16 w-16 text-green-600 mx-auto" />
               <h3 className="text-lg font-semibold">
-                Document généré avec succès!
+                Document généré avec succès
               </h3>
+              {generatedDoc.number && (
+                <p className="text-base font-semibold">Mandat N° {generatedDoc.number}</p>
+              )}
               <p className="text-sm text-muted-foreground">
-                Votre document est prêt à être téléchargé
+                Il est enregistré dans le registre des documents.
               </p>
             </div>
 
-            <div className="flex flex-col gap-3">
-              <a href={generatedDoc.docxPath} download className="inline-block">
-                <Button className="w-full" size="lg">
-                  <Download className="mr-2 h-4 w-4" />
-                  Télécharger le document Word
-                </Button>
-              </a>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button className="flex-1" size="lg" disabled={printing} onClick={() => void handlePrint()}>
+                {printing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                Imprimer
+              </Button>
+              <Button className="flex-1" size="lg" variant="outline" onClick={handleDownload}>
+                <Download className="mr-2 h-4 w-4" />
+                Télécharger (Word)
+              </Button>
             </div>
 
             <div className="flex justify-center pt-4 border-t">

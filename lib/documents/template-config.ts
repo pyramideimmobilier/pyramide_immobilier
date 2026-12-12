@@ -1,4 +1,5 @@
 // lib/documents/template-config.ts
+import { AGENCY_MODEL_TEMPLATES } from "./agency-model-templates";
 
 export interface TemplateVariable {
   key: string; // Variable name in code
@@ -18,6 +19,8 @@ export interface TemplateVariable {
   options?: string[];
   defaultValue?: string | number | boolean;
   description?: string;
+  /** Text printed when the field is left empty (the dotted blank of the original model). */
+  blank?: string;
 }
 
 export interface DocumentTemplate {
@@ -28,9 +31,13 @@ export interface DocumentTemplate {
   category: "attestation" | "contract" | "form" | "receipt" | "visit";
   variables: TemplateVariable[];
   icon: string;
+  /** Mandates get the next number of the agency's mandate register automatically. */
+  autoNumber?: boolean;
 }
 
 export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
+  // The agency's own models come first; they replace the older generic bon de visite.
+  ...AGENCY_MODEL_TEMPLATES,
   {
     id: "attestation-reception-cles",
     name: "Attestation de Réception des Clés",
@@ -94,89 +101,6 @@ export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
         key: "agentName",
         placeholder: "{{AGENT_NAME}}",
         label: "Agent responsable",
-        type: "agent",
-        required: true,
-      },
-    ],
-  },
-
-  {
-    id: "bon-visite",
-    name: "Bon de Visite",
-    filename: "BON DE VISITE.docx",
-    description: "Document de suivi pour les visites de biens immobiliers",
-    category: "visit",
-    icon: "Home",
-    variables: [
-      {
-        key: "clientLastName",
-        placeholder: "{{CLIENT_LASTNAME}}",
-        label: "Nom du client",
-        type: "text",
-        required: true,
-      },
-      {
-        key: "clientFirstName",
-        placeholder: "{{CLIENT_FIRSTNAME}}",
-        label: "Prénom du client",
-        type: "text",
-        required: true,
-      },
-      {
-        key: "clientAddress",
-        placeholder: "{{CLIENT_ADDRESS}}",
-        label: "Adresse du client",
-        type: "text",
-        required: true,
-      },
-      {
-        key: "clientPhone",
-        placeholder: "{{CLIENT_PHONE}}",
-        label: "Téléphone du client",
-        type: "text",
-        required: true,
-      },
-      {
-        key: "propertyType",
-        placeholder: "{{PROPERTY_TYPE}}",
-        label: "Type de bien",
-        type: "select",
-        required: true,
-        options: [
-          "Appartement",
-          "Maison",
-          "Villa",
-          "Studio",
-          "Terrain",
-          "Local commercial",
-        ],
-      },
-      {
-        key: "propertyAddress",
-        placeholder: "{{PROPERTY_ADDRESS}}",
-        label: "Adresse du bien",
-        type: "listing",
-        required: true,
-      },
-      {
-        key: "visitDate",
-        placeholder: "{{VISIT_DATE}}",
-        label: "Date de visite",
-        type: "date",
-        required: true,
-      },
-      {
-        key: "visitTime",
-        placeholder: "{{VISIT_TIME}}",
-        label: "Heure de visite",
-        type: "text",
-        required: true,
-        description: "Format: HH:MM",
-      },
-      {
-        key: "agentName",
-        placeholder: "{{AGENT_NAME}}",
-        label: "Nom de l'agent",
         type: "agent",
         required: true,
       },

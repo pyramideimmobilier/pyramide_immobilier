@@ -15,6 +15,8 @@ import Notification from "./notification.model";
 import PasswordResetToken from "./passwordResetToken.model";
 import ReferenceCounter from "./referenceCounter.model";
 import Residence from "./residence.model";
+import GeneratedDocument from "./generatedDocument.model";
+import DocumentCounter from "./documentCounter.model";
 
 export {
   Account,
@@ -34,4 +36,6 @@ export {
   PasswordResetToken,
   ReferenceCounter,
   Residence,
+  GeneratedDocument,
+  DocumentCounter,
 };

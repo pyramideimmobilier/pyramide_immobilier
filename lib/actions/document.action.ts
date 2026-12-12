@@ -8,7 +8,8 @@ import dbConnect from "@/lib/mongoose";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { getTemplateById } from "../documents/template-config";
-import { Client, Listing, User } from "@/models";
+import { Client, DocumentCounter, GeneratedDocument, Listing, User } from "@/models";
+import { isElevatedRole } from "@/constants/values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
 
@@ -20,9 +21,12 @@ interface GenerateDocumentParams {
 }
 
 export interface GenerateDocumentResult {
-  docxPath: string;
   filename: string;
-  documentId?: string;
+  /** Mandate register number, for mandates. */
+  number?: string;
+  documentId: string;
+  /** The filled .docx, base64 encoded, so it can be downloaded or printed without a file on the server. */
+  docxBase64: string;
 }
 
 export interface GeneratedDocumentRecord {
@@ -192,7 +196,7 @@ export async function fetchClientByReferenceCode(
     await dbConnect();
 
     const client = await Client.findOne({ referenceCode })
-      .select("firstName lastName phone email address city referenceCode")
+      .select("firstName lastName phone email address city referenceCode type preferredLocation")
       .lean();
 
     if (!client) {
@@ -229,7 +233,7 @@ export async function fetchListingByReferenceCode(
 
     const listing = await Listing.findOne({ referenceCode })
       .select(
-        "title referenceCode location.address location.city propertyType price features description"
+        "title referenceCode location.address location.city location.district propertyType propertyTypeCustom price priceLabel status features description"
       )
       .lean();
 
@@ -293,21 +297,23 @@ export async function generateDocument(
       };
     }
 
-    // 3. Prepare directories
+    // 3. Locate the model
     const templatesDir = path.join(process.cwd(), "public", "templates");
-    const outputDir = path.join(
-      process.cwd(),
-      "public",
-      "documents",
-      "generated"
-    );
-    await fs.mkdir(outputDir, { recursive: true });
-
-    // 4. Generate unique filename
-    const timestamp = Date.now();
-    const filename = `${templateId}_${timestamp}`;
     const templatePath = path.join(templatesDir, template.filename);
-    const docxPath = path.join(outputDir, `${filename}.docx`);
+    const safeName = template.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
+    // Mandates take the next number of the register. findOneAndUpdate with $inc is atomic,
+    // so two agents generating at the same time never get the same number.
+    let number: string | undefined;
+    if (template.autoNumber) {
+      const year = new Date().getFullYear();
+      const counter = await DocumentCounter.findOneAndUpdate(
+        { _id: `MANDAT-${year}` },
+        { $inc: { sequence: 1 } },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      ).lean<{ sequence: number }>();
+      number = `${String(counter!.sequence).padStart(4, "0")}/${year}`;
+    }
+    const filename = `${number ? `${number.replace("/", "-")}_` : ""}${safeName}_${new Date().toISOString().slice(0, 10)}`;
 
     // 5. Read template file
     const templateContent = await fs.readFile(templatePath);
@@ -318,8 +324,9 @@ export async function generateDocument(
       const rawValue = data[variable.key];
       let formattedValue: string;
 
-      if (!rawValue && rawValue !== 0) {
-        formattedValue = "";
+      if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
+        // Keep the model's dotted blank so the printed form can still be filled by hand.
+        formattedValue = variable.blank ?? "";
       } else if (
         variable.type === "date" &&
         (rawValue instanceof Date || typeof rawValue === "string")
@@ -330,17 +337,21 @@ export async function generateDocument(
       } else {
         formattedValue = String(rawValue);
       }
+      // In the agency's models the value replaces a dotted blank glued to its label: add spaces around it.
+      if (variable.blank !== undefined && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
 
       // Extract the key from placeholder (e.g., {{CLIENT_NAME}} -> CLIENT_NAME)
       const key = variable.placeholder.replace(/\{\{|\}\}/g, "");
       templateData[key] = formattedValue;
     }
+    if (number) templateData.MANDATE_NUMBER = number;
 
     // 7. Process template with docxtemplater
     const zip = new PizZip(templateContent);
     const doc = new Docxtemplater(zip, {
       paragraphLoop: true,
       linebreaks: true,
+      nullGetter: () => "",
       delimiters: { start: "{{", end: "}}" },
     });
 
@@ -361,12 +372,31 @@ export async function generateDocument(
       compression: "DEFLATE",
     });
 
-    await fs.writeFile(docxPath, buffer);
-
-    // 9. Return result
+    // 9. Keep a trace of the document, with the file, then return it.
+    const [client, listing] = await Promise.all([
+      params.clientId ? Client.findById(params.clientId).select("firstName lastName referenceCode").lean<{ firstName?: string; lastName?: string; referenceCode?: string }>() : null,
+      params.listingId ? Listing.findById(params.listingId).select("title referenceCode").lean<{ title?: string; referenceCode?: string }>() : null,
+    ]);
+    const values = Object.fromEntries(Object.entries(templateData).filter(([key, value]) => value && !template.variables.some((v) => v.placeholder === `{{${key}}}` && v.blank === value)));
+    const record = await GeneratedDocument.create({
+      number,
+      templateId: template.id,
+      templateName: template.name,
+      filename,
+      file: Buffer.from(buffer),
+      client: client ? params.clientId : undefined,
+      clientName: client ? [client.lastName, client.firstName].filter(Boolean).join(" ") || client.referenceCode : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
+      listing: listing ? params.listingId : undefined,
+      listingLabel: listing ? [listing.referenceCode, listing.title].filter(Boolean).join(" · ") : undefined,
+      createdBy: user.data._id,
+      createdByName: [user.data.firstname, user.data.lastname].filter(Boolean).join(" ") || user.data.email,
+      values,
+    });
     const result: GenerateDocumentResult = {
       filename,
-      docxPath: `/documents/generated/${filename}.docx`,
+      number,
+      documentId: String(record._id),
+      docxBase64: Buffer.from(buffer).toString("base64"),
     };
 
     return {
@@ -376,6 +406,44 @@ export async function generateDocument(
     };
   } catch (error) {
     console.error("Document generation error:", error);
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+export interface GeneratedDocumentRow {
+  id: string;
+  number?: string;
+  templateName: string;
+  clientId?: string;
+  clientName?: string;
+  listingLabel?: string;
+  createdByName?: string;
+  createdAt: string;
+}
+
+/**
+ * Register of generated documents: managers see every document, other users their own.
+ */
+export async function fetchGeneratedDocuments(filters: { templateId?: string; search?: string } = {}): Promise<ActionResponse<GeneratedDocumentRow[]>> {
+  try {
+    const user = await getUserBySessionEmail();
+    if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    await dbConnect();
+    const search = filters.search?.trim();
+    const rows = await GeneratedDocument.find({
+      ...(isElevatedRole(user.data.role) ? {} : { createdBy: user.data._id }),
+      ...(filters.templateId ? { templateId: filters.templateId } : {}),
+      ...(search ? { $or: ["number", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
+    }).sort({ createdAt: -1 }).limit(500).lean<Array<{ _id: unknown; number?: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date }>>();
+    return {
+      success: true,
+      data: rows.map((row) => ({
+        id: String(row._id), number: row.number, templateName: row.templateName,
+        clientId: row.client ? String(row.client) : undefined, clientName: row.clientName,
+        listingLabel: row.listingLabel, createdByName: row.createdByName, createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  } catch (error) {
     return handleError(error) as ErrorResponse;
   }
 }
