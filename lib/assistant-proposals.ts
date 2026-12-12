@@ -39,12 +39,12 @@ export type VisitProposal = {
 };
 
 const literal = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const availableForMatching = (scope: AssistantScope) => ({
+// Only validated listings may be suggested to a client, whatever the user's role.
+const availableForMatching = (_scope: AssistantScope) => ({
   ...availableAgencyListings,
-  ...(scope.role === "AGENT" || isAgencyScope(scope) ? {} : {
-    ...agencyListingsVisibility,
-  }),
+  ...agencyListingsVisibility,
 });
+const priceText = (price?: number | null) => typeof price === "number" && price > 0 ? `${new Intl.NumberFormat("fr-DZ").format(price)} DA` : undefined;
 
 export function canPrepareVisitProposals(scope: AssistantScope) {
   return canUseAssistantOperations(scope.role);
@@ -146,7 +146,7 @@ export async function prepareVisitProposals(
         detail: [
           listing.referenceCode,
           listing.location?.district || listing.location?.city,
-          typeof listing.price === "number" ? `${new Intl.NumberFormat("fr-DZ").format(listing.price)} DA` : undefined,
+          priceText(listing.price) ?? "Prix non renseigné",
           typeof listing.features?.area === "number" ? `${listing.features.area} m²${size ? ` / ${size} m² recherchés` : ""}` : undefined,
         ].filter(Boolean).join(" · "),
         href: `/dashboard/listings/${listing._id}`,
@@ -158,7 +158,7 @@ export async function prepareVisitProposals(
   const proposals: VisitProposal[] = listings.map((listing) => {
     const title = listing.title || listing.referenceCode || "Bien immobilier";
     const location = [listing.location?.district, listing.location?.city].filter(Boolean).filter((value, i, values) => values.indexOf(value) === i).join(", ");
-    const amount = typeof listing.price === "number" ? new Intl.NumberFormat("fr-DZ").format(listing.price) + " DA" : "";
+    const amount = priceText(listing.price) ?? "";
     const detail = [location, amount, typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined, typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined, listing.status].filter(Boolean).join(" · ");
     const siteUrl = process.env.NEXT_PUBLIC_SERVER_URL;
     const link = listing.isPublished && siteUrl && /^https:\/\//i.test(siteUrl)
@@ -169,11 +169,11 @@ export async function prepareVisitProposals(
     }).slice(0, 6);
     const message = [
       say("Bonjour", "Hello", "مرحبًا", "Salam") + (client.firstName ? " " + client.firstName : "") + ",",
-      say("Je vous propose de visiter ce bien", "I suggest a visit to this property", "أقترح عليكم زيارة هذا العقار", "N9tare7 3lik tzour had l’bien") + " · " + title + (detail ? " (" + detail + ")" : "") + ".",
+      say("Je vous propose de visiter ce bien", "I suggest a visit to this property", "أقترح عليكم زيارة هذا العقار", "N9tare7 3lik tzour had l’bien") + " · " + title + (listing.referenceCode ? " · Réf. " + listing.referenceCode : "") + (detail ? " (" + detail + ")" : "") + ".",
       options?.slot
         ? say("Seriez-vous disponible", "Would you be available", "هل يناسبكم", "T9der") + " " + options.slot + " ?"
         : say("Quelles seraient vos disponibilités pour une visite ?", "When would you be available for a visit?", "متى تكونون متاحين للزيارة؟", "Wa9tach t9der tzour l’bien ?"),
-      ...(link ? [`Voici l’annonce et ses photos : ${link}`] : []),
+      ...(link ? [`Voici l’annonce et ses photos : ${link}`] : photos.some((url: string) => /^https:\/\//i.test(url)) ? ["Photos :", ...photos.filter((url: string) => /^https:\/\//i.test(url))] : []),
       "À bientôt, Pyramide Immobilier.",
     ].join("\n\n");
     return {
