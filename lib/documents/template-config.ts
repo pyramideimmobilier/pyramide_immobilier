@@ -61,9 +61,37 @@ export function todayForDocuments(date = new Date()): string {
 }
 
 /** Keeps the digits a user typed and inserts the dashes of JJ-MM-AAAA as they type. */
-export function maskDate(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 8);
-  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join("-");
+const daysInMonth = (month: number, year?: number) =>
+  month === 2 ? (year === undefined || (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+
+/** Whether one more digit can still lead to a real date JJ-MM-AAAA (day 01-31, month 01-12, year 19xx/20xx). */
+function dateDigitFits(digits: string, digit: string): boolean {
+  const d = Number(digit);
+  switch (digits.length) {
+    case 0: return d <= 3;
+    case 1: return digits === "3" ? d <= 1 : digits === "0" ? d >= 1 : true;
+    case 2: return d <= 1;
+    case 3: {
+      const month = Number(digits[2] + digit);
+      return month >= 1 && month <= 12 && Number(digits.slice(0, 2)) <= daysInMonth(month);
+    }
+    case 4: return d === 1 || d === 2;
+    case 5: return digits[4] === "1" ? d === 9 : d === 0;
+    default: return digits.length < 8;
+  }
+}
+
+/**
+ * Formats what is typed into JJ-MM-AAAA: only digits are kept, a digit that cannot make a real date
+ * is ignored, and the dashes appear by themselves ("12" -> "12-", "1203" -> "12-03-").
+ * When the person is erasing (the value got shorter), no dash is added, so backspace goes over it.
+ */
+export function maskDate(value: string, previous = ""): string {
+  let digits = "";
+  for (const digit of value.replace(/\D/g, "")) if (dateDigitFits(digits, digit)) digits += digit;
+  const text = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join("-");
+  const erasing = value.length < previous.length;
+  return !erasing && (digits.length === 2 || digits.length === 4) ? `${text}-` : text;
 }
 
 /** Error message for a value that does not match its field's format, or null when it is valid. */
@@ -74,9 +102,11 @@ export function formatError(format: TemplateVariable["format"], value: string): 
     const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(text);
     if (!match) return "Saisissez la date au format JJ-MM-AAAA.";
     const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    const date = new Date(Date.UTC(year, month - 1, day));
-    const valid = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-    if (!valid || year < 1900 || date.getTime() > Date.now()) return "Cette date n’existe pas ou est dans le futur.";
+    if (month < 1 || month > 12) return "Le mois doit être entre 01 et 12.";
+    if (day < 1 || day > 31) return "Le jour doit être entre 01 et 31.";
+    if (day > daysInMonth(month, year)) return `Ce mois n’a que ${daysInMonth(month, year)} jours.`;
+    if (year < 1900) return "L’année doit être 1900 ou après.";
+    if (Date.UTC(year, month - 1, day) > Date.now()) return "La date ne peut pas être dans le futur.";
   }
   return null;
 }

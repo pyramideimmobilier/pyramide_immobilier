@@ -304,7 +304,7 @@ export function DocumentGenerationForm({
               {variable.format === "date" ? (
                 // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
                 <Input {...field} value={field.value || ""} placeholder="JJ-MM-AAAA" inputMode="numeric" autoComplete="off" maxLength={10}
-                  onChange={(event) => field.onChange(maskDate(event.target.value))} />
+                  onChange={(event) => field.onChange(maskDate(event.target.value, field.value || ""))} />
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />

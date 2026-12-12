@@ -343,6 +343,10 @@ export async function generateDocument(
 
     // 7. Process template with docxtemplater
     const zip = new PizZip(templateContent);
+    // The model keeps its own colours; only the values typed into it are printed in black.
+    for (const name of Object.keys(zip.files).filter((file) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(file))) {
+      zip.file(name, blackenPlaceholders(zip.file(name)!.asText()));
+    }
     const doc = new Docxtemplater(zip, {
       paragraphLoop: true,
       linebreaks: true,
@@ -361,13 +365,7 @@ export async function generateDocument(
       };
     }
 
-    // The agency's models print some text in blue: every text of the issued document is black.
-    // (Theme colours override the plain value in Word, so they are removed too. White text stays white.)
     const zipOut = doc.getZip();
-    for (const name of Object.keys(zipOut.files).filter((file) => /^word\/(document|styles|header\d*|footer\d*)\.xml$/.test(file))) {
-      const xml = zipOut.file(name)!.asText();
-      zipOut.file(name, xml.replace(/<w:color\b[^>]*\/>/g, (tag) => /w:val="(FFFFFF|auto)"/i.test(tag) ? tag : '<w:color w:val="000000"/>'));
-    }
 
     // 8. Generate output file
     const buffer = zipOut.generate({
@@ -509,3 +507,33 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
 //     return handleError(error) as ErrorResponse;
 //   }
 // }
+
+// Elements that come after <w:color> inside <w:rPr> (Word expects this order).
+const AFTER_COLOR = /<w:(spacing|w|kern|position|sz|szCs|highlight|u|effect|bdr|shd|fitText|vertAlign|rtl|cs|em|lang|eastAsianLayout|specVanish|oMath)\b/;
+
+/** Puts each {{PLACEHOLDER}} in a run of its own, same look as the text around it but black. */
+function blackenPlaceholders(xml: string): string {
+  // Innermost runs only (a run holding a drawing contains other runs).
+  return xml.replace(/<w:r(?:\s[^>]*)?>(?:(?!<w:r[\s>]|<\/w:r>)[\s\S])*<\/w:r>/g, (run) => {
+    const text = /^([\s\S]*?)<w:t(\s[^>]*)?>([^<]*)<\/w:t>([\s\S]*)$/.exec(run);
+    if (!text || !/\{\{[A-Z_]+\}\}/.test(text[3])) return run;
+    const [, before, , content, after] = text;
+    const open = /^<w:r(?:\s[^>]*)?>/.exec(before)![0];
+    const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(before)?.[0] ?? "";
+    const black = (() => {
+      const inner = rPr ? rPr.slice(7, -8).replace(/<w:color\b[^>]*\/>/g, "") : "";
+      const at = inner.search(AFTER_COLOR);
+      const color = '<w:color w:val="000000"/>';
+      return `<w:rPr>${at < 0 ? inner + color : inner.slice(0, at) + color + inner.slice(at)}</w:rPr>`;
+    })();
+    // Anything else in the run (a tab, a break) stays before the first piece or after the last one.
+    const lead = before.slice(open.length).replace(rPr, "");
+    const tail = after.replace(/<\/w:r>$/, "");
+    const pieces = content.split(/(\{\{[A-Z_]+\}\})/).filter(Boolean);
+    return pieces.map((piece, index) => {
+      const look = /^\{\{[A-Z_]+\}\}$/.test(piece) ? black : rPr;
+      return `${open}${look}${index === 0 ? lead : ""}<w:t xml:space="preserve">${piece}</w:t>${index === pieces.length - 1 ? tail : ""}</w:r>`;
+    }).join("");
+  });
+}
+
