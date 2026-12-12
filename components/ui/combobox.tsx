@@ -31,6 +31,8 @@ interface ComboboxProps {
   onSearchChange?: (query: string) => void;
   loading?: boolean;
   listMaxHeight?: number | string;
+  /** Own search rule (default: the typed text inside searchableText or the label). */
+  matches?: (option: ComboboxOption, query: string) => boolean;
 }
 
 export function Combobox({
@@ -45,6 +47,7 @@ export function Combobox({
   onSearchChange,
   loading = false,
   listMaxHeight = 360,
+  matches,
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -54,12 +57,13 @@ export function Combobox({
   const filteredOptions = React.useMemo(() => {
     if (onSearchChange) return options;
     if (!searchQuery) return options;
+    if (matches) return options.filter((option) => matches(option, searchQuery));
     const query = searchQuery.toLowerCase();
     return options.filter((option) => {
       const searchText = (option.searchableText || option.label).toLowerCase();
       return searchText.includes(query);
     });
-  }, [options, searchQuery, onSearchChange]);
+  }, [options, searchQuery, onSearchChange, matches]);
 
   function handleSearchChange(q: string) {
     setSearchQuery(q);

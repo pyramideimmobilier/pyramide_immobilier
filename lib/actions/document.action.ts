@@ -53,6 +53,7 @@ export interface SelectOption {
 
 export interface ClientOption extends SelectOption {
   phone?: string;
+  phone2?: string;
   address?: string;
   referenceCode?: string;
 }
@@ -62,6 +63,9 @@ export interface ListingOption extends SelectOption {
   type?: string;
   referenceCode?: string;
   status?: string;
+  district?: string;
+  city?: string;
+  ownerPhone?: string;
 }
 
 /**
@@ -83,14 +87,15 @@ export async function fetchClientsForSelect(): Promise<
     await dbConnect();
 
     const clients = await Client.find()
-      .select("firstName lastName phone address referenceCode")
-      .sort({ referenceCode: 1 })
+      .select("firstName lastName phone phone2 address referenceCode")
+      .sort({ createdAt: -1, _id: -1 }) // newest first
       .lean();
 
     const options: ClientOption[] = clients.map((client) => ({
       value: (client._id as string).toString(),
       label: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode || "Client sans nom",
       phone: client.phone,
+      phone2: client.phone2,
       address: client.address,
       referenceCode: client.referenceCode,
     }));
@@ -120,9 +125,10 @@ export async function fetchListingsForSelect(): Promise<
     await dbConnect();
 
     const listings = await Listing.find({ status: { $ne: "ARCHIVED" } })
-      .select("title location.address propertyType referenceCode status")
-      .sort({ referenceCode: 1 })
-      .lean();
+      .select("title location.address location.district location.city propertyType referenceCode status sellerClient")
+      .populate({ path: "sellerClient", select: "phone" })
+      .sort({ createdAt: -1, _id: -1 }) // newest first
+      .lean<Array<{ _id: unknown; title: string; location?: { address?: string; district?: string; city?: string }; propertyType?: string; referenceCode?: string; status?: string; sellerClient?: { phone?: string } | null }>>();
 
     const options: ListingOption[] = listings.map((listing) => ({
       value: (listing._id as string).toString(),
@@ -131,6 +137,9 @@ export async function fetchListingsForSelect(): Promise<
       type: listing.propertyType,
       referenceCode: listing.referenceCode,
       status: listing.status,
+      district: listing.location?.district,
+      city: listing.location?.city,
+      ownerPhone: listing.sellerClient?.phone,
     }));
 
     return { success: true, data: options };
