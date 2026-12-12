@@ -282,6 +282,9 @@ function periodBounds(period: AgencyPlan["period"], now: Date) {
   return { $gte: boundary(start), $lt: boundary(end) };
 }
 
+// Questions about clients not yet given to an agent, after normalize() (lowercase, no accents).
+const unassignedClientsQuestion = /\b(?:non|pas|sans)\s*(?:encore\s+)?(?:dispatch\w*|attribu\w*|assign\w*|affect\w*|distribu\w*)|sans\s+(?:agent|conseiller|commercial)|\bunassigned\b|\bnot\s+(?:yet\s+)?assigned\b|\bwithout\s+(?:an?\s+)?agent\b|\bbla\s+agent\b|بلا\s*(?:موظف|وكيل)|غير\s*(?:موزع|مسند)/u;
+
 // Per-agent client lists show at most 10 clients, with a link to the full filtered clients page.
 const AGENT_CLIENT_PREVIEW = 10;
 function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; moreHref?: string } {
@@ -503,6 +506,9 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     });
   }
 
+  // "Clients non dispatchés": the model may put the wording itself in agent; it is not an agent name.
+  if (plan.agent && isAgencyScope(access) && unassignedClientsQuestion.test(normalize(question)) &&
+    (unassignedClientsQuestion.test(normalize(plan.agent)) || /^(?:aucun|personne|none|null|non)\b/.test(normalize(plan.agent)))) plan.agent = null;
   const candidates = plan.groupByAgent || !plan.agent ? [] : findEmployees(normalize(plan.agent), plan.agent);
 
   if (candidates.length > 1) {
@@ -729,12 +735,14 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   // Looking up one named client (phone, reference or name): managers search the whole agency, archived included,
   // and filters the AI may have guessed (own, period, city, status) must not hide the client.
   const identityLookup = Boolean(plan.client) && !plan.groupByAgent && (plan.intent === "clients" || plan.intent === "hot") && isAgencyScope(access);
+  // "Non dispatchés / non attribués / sans agent": only clients with no assigned agent (managers only).
+  const unassignedOnly = isAgencyScope(access) && !identityLookup && !plan.groupByAgent && !employee && unassignedClientsQuestion.test(normalize(question));
   const filter = identityLookup ? clientIdentityFilter(plan.client!) : {
     archived: plan.status === "ARCHIVED" ? true : { $ne: true },
     ...(plan.groupByAgent ? { assignedAgent: { $in: agents.map((agent) => agent._id) } }
       : employee ? access.role === "ASSISTANT"
         ? { $and: [{ $or: [{ assignedAgent: employee._id }, { createdBy: access.userId }] }] }
-        : { assignedAgent: employee._id } : {}),
+        : { assignedAgent: employee._id } : unassignedOnly ? { assignedAgent: null } : {}),
     ...(plan.intent === "unfollowed" ? {} : dateFilter("createdAt")),
     ...(plan.intent === "hot" ? { clientTemperature: "HOT" } : {}),
 
@@ -758,7 +766,8 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   const label = plan.intent === "hot" ? say("Clients chauds", "Hot clients", "الزبائن المهتمين", "Clients chauds")
     : plan.intent === "unfollowed" ? say("Clients sans suivi", "Clients without follow-up", "الزبائن بلا متابعة", "Clients bla suivi") + inactivityPeriod
     : clientLabel;
-  if (plan.count && !plan.groupByAgent && plan.intent !== "unfollowed") return report(label, [], await Client.countDocuments(filter).collation(assistantNameCollation));
+  const shownLabel = unassignedOnly ? label + " · " + say("Non attribués", "Unassigned", "بلا موظف", "Bla agent") : label;
+  if (plan.count && !plan.groupByAgent && plan.intent !== "unfollowed") return report(shownLabel, [], await Client.countDocuments(filter).collation(assistantNameCollation));
   type ClientRow = {
     _id: string; firstName?: string; lastName?: string; referenceCode?: string; assignedAgent?: string;
     type?: string; clientTemperature?: string; city?: string; phone?: string; email?: string;
@@ -789,8 +798,8 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       href: `/dashboard/clients/${client._id}`,
       clientId: String(client._id),
     }));
-    const summary = `${label}\n${scope} · ${clients.length} ${say(pluralize(clients.length, "client"), pluralize(clients.length, "client", "clients", "en"), "زبون", pluralize(clients.length, "client"))}`;
-    if (!plan.groupByAgent) return employee && !plan.count ? { answer: summary, ...agentClientPreview(employee._id, rows) } : { answer: summary, records: plan.count ? [] : rows };
+    const summary = `${shownLabel}\n${scope} · ${clients.length} ${say(pluralize(clients.length, "client"), pluralize(clients.length, "client", "clients", "en"), "زبون", pluralize(clients.length, "client"))}`;
+    if (!plan.groupByAgent) return (employee || unassignedOnly) && !plan.count ? { answer: summary, ...agentClientPreview(employee?._id ?? "unassigned", rows) } : { answer: summary, records: plan.count ? [] : rows };
     return {
       answer: summary,
       groups: agents.map((agent) => {
@@ -851,7 +860,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   if (!plan.groupByAgent) {
     // One agent's clients: show 10, then "Voir tous" opens the Clients page filtered on that agent.
     const all = clients.map(rowFor);
-    return employee && !plan.count ? { ...report(label, all), ...agentClientPreview(employee._id, all) } : report(label, all);
+    return (employee || unassignedOnly) && !plan.count ? { ...report(shownLabel, all), ...agentClientPreview(employee?._id ?? "unassigned", all) } : report(shownLabel, all);
   }
 
   const clientsByAgent = new Map<string, ClientRow[]>();

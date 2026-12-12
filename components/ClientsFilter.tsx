@@ -105,6 +105,7 @@ export default function ClientsFilter({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__all__">Tous les agents</SelectItem>
+              <SelectItem value="unassigned">Non attribués</SelectItem>
               {agents.map((agent) => (
                 <SelectItem key={agent._id} value={agent._id}>
                   {agent.firstname} {agent.lastname}
