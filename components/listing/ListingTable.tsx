@@ -85,6 +85,10 @@ interface ListingTableProps {
   currentUserId?: string;
   publicationReviewMode?: boolean;
   canArchiveDirectly?: boolean;
+  /** Gérant, admin, developer: may validate every property. */
+  canValidateAll?: boolean;
+  /** An agent: may validate the properties he is the agent of. */
+  canValidateOwn?: boolean;
 }
 
 type ValidationState = "validé" | "approuvé" | "neutre" | "archivé";
@@ -159,7 +163,11 @@ export function ListingTable({
   currentUserId,
   publicationReviewMode = false,
   canArchiveDirectly = false,
+  canValidateAll = false,
+  canValidateOwn = false,
 }: ListingTableProps) {
+  const canValidate = (listing: Listing) =>
+    canValidateAll || (canValidateOwn && !!currentUserId && listing.agent?._id === currentUserId);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -444,6 +452,7 @@ export function ListingTable({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {canValidate(listing) && (<>
           <DropdownMenuItem
             disabled={vState === "validé"}
             onClick={() => handleValidate(listing._id)}
@@ -462,6 +471,7 @@ export function ListingTable({
           >
             Mettre en Neutre
           </DropdownMenuItem>
+          </>)}
           <DropdownMenuItem
             disabled={vState === "archivé" || listing.hasPendingArchiveRequest}
             className="text-destructive focus:text-destructive"
@@ -718,6 +728,7 @@ export function ListingTable({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
+                          {canValidate(listing) && (<>
                           <DropdownMenuItem
                             disabled={vState === "validé"}
                             onClick={() => handleValidate(listing._id)}
@@ -747,6 +758,7 @@ export function ListingTable({
                             </Badge>
                             Mettre en Neutre
                           </DropdownMenuItem>
+                          </>)}
                           {listing.hasPendingArchiveRequest && (
                             <DropdownMenuItem
                               disabled={!listing.canCancelPendingArchiveRequest}

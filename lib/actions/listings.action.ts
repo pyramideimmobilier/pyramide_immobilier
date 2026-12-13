@@ -1130,6 +1130,19 @@ export async function updateListing(
   }
 }
 
+// Valider / Approuver / Neutre / Désarchiver: the gérant (and admin, developer) on every property,
+// an agent only on the properties he is the agent of or created.
+async function validationDenied(user: { _id: unknown; role: string }, listingId: string): Promise<ErrorResponse | null> {
+  if (isElevatedRole(user.role)) return null;
+  if (user.role === "AGENT") {
+    await dbConnect();
+    const own = await Listing.exists({ _id: listingId, $or: [{ agent: user._id }, { owner: String(user._id) }] });
+    if (own) return null;
+    return { success: false, error: { message: "Vous ne pouvez valider que vos propres biens" }, status: 403 } as ErrorResponse;
+  }
+  return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 } as ErrorResponse;
+}
+
 export async function toggleListingValidation(
   listingId: string,
   currentValidated: boolean
@@ -1152,9 +1165,8 @@ export async function toggleListingValidation(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data, listingId);
+    if (denied) return denied;
 
     await dbConnect();
 
@@ -1237,9 +1249,8 @@ export async function approveListingWithoutReference(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data, listingId);
+    if (denied) return denied;
 
     await dbConnect();
 
@@ -1301,9 +1312,8 @@ export async function setListingNeutre(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data, listingId);
+    if (denied) return denied;
 
     await dbConnect();
 
@@ -1350,9 +1360,8 @@ export async function unarchiveListing(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data, listingId);
+    if (denied) return denied;
 
     await dbConnect();
 

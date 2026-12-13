@@ -83,7 +83,8 @@ export default async function ClientDetailRoute({
       )}
       {client.type === "SELLER" && sellerListingsResult?.success && (
         <div className="container pb-10">
-          <ListingTable listings={sellerListingsResult.data ?? []} />
+          <ListingTable listings={sellerListingsResult.data ?? []} currentUserId={user.data?._id?.toString()}
+            canValidateAll={isManager} canValidateOwn={user.data?.role === "AGENT"} />
         </div>
       )}
     </>
