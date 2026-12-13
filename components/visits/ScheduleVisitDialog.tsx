@@ -43,6 +43,7 @@ import { scheduleVisitSchema } from "@/lib/validators/visit";
 import { scheduleVisit } from "@/lib/actions/visit.action";
 import { fetchClients } from "@/lib/actions/client.action";
 import { fetchListings } from "@/lib/actions/listings.action";
+import { fetchAgents } from "@/lib/actions/users.action";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -93,7 +94,7 @@ interface FormProps {
   prefilledClientOption?: ComboboxOption;
   prefilledListingOption?: ComboboxOption;
   initial?: VisitFormInitial;
-  onDone: (summary: string) => void;
+  onDone: (summary: string, visitId?: string) => void;
   onCancel: () => void;
   cancelLabel?: string;
 }
@@ -249,6 +250,14 @@ export function ScheduleVisitForm({
     searchListings("");
   }, [searchClients, searchListings]);
 
+  // The agent who does the visit (notified); empty: the person planning it.
+  const [agents, setAgents] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    void fetchAgents().then((result) => setAgents((result.data ?? []).map((agent) => ({
+      id: String(agent._id), name: [agent.firstname, agent.lastname].filter(Boolean).join(" ") || agent.email,
+    }))));
+  }, []);
+
   function handleClientSearch(query: string) {
     if (clientTimer.current) clearTimeout(clientTimer.current);
     clientTimer.current = setTimeout(() => searchClients(query), 300);
@@ -267,16 +276,19 @@ export function ScheduleVisitForm({
       isExternalListing: Boolean(initial?.external),
       externalListingRef: "",
       externalProperty: { agency: initial?.external?.agency ?? "", agencyPhone: "", address: initial?.external?.address ?? "", propertyType: "", price: "", notes: "" },
-      scheduledAt: applyTimePart(initial?.date ? new Date(`${initial.date}T12:00:00`) : new Date(), initial?.time ?? "09:00"),
+      // Today: the next full hour (09:00 at the earliest), never a time already past.
+      scheduledAt: applyTimePart(initial?.date ? new Date(`${initial.date}T12:00:00`) : new Date(),
+        initial?.time ?? (initial?.date ? "09:00" : `${String(Math.min(Math.max(new Date().getHours() + 1, 9), 23)).padStart(2, "0")}:00`)),
       status: "SCHEDULED",
       notes: "",
+      assignedAgentId: initial?.agent?.id,
     },
   });
 
   const isExternal = form.watch("isExternalListing");
 
   async function onSubmit(values: FormValues) {
-    const result = await scheduleVisit(initial?.agent ? { ...values, assignedAgentId: initial.agent.id } : values);
+    const result = await scheduleVisit({ ...values, assignedAgentId: values.assignedAgentId || undefined });
     if (!result.success) {
       toast.error("Erreur", { description: result.error?.message });
       return;
@@ -288,7 +300,9 @@ export function ScheduleVisitForm({
       ? `Agence ${values.externalProperty?.agency ?? ""}${values.externalProperty?.address ? ` · ${values.externalProperty.address}` : ""}`
       : listing ? [listing.metadata, listing.label].filter(Boolean).join(" · ") : "";
     form.reset();
-    onDone([client?.label, property, format(new Date(values.scheduledAt), "dd/MM/yyyy HH:mm")].filter(Boolean).join(" · "));
+    const agent = agents.find((item) => item.id === values.assignedAgentId);
+    onDone([client?.label, property, format(new Date(values.scheduledAt), "dd/MM/yyyy HH:mm"), agent ? `Agent : ${agent.name}` : ""].filter(Boolean).join(" · "),
+      String((result.data as { _id?: unknown } | undefined)?._id ?? ""));
   }
 
   return (
@@ -541,7 +555,25 @@ export function ScheduleVisitForm({
               )}
             />
 
-            {initial?.agent && <p className="text-sm text-muted-foreground">Agent : {initial.agent.name}</p>}
+            <FormField
+              control={form.control}
+              name="assignedAgentId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Agent qui fait la visite</FormLabel>
+                  <Select value={field.value || "self"} onValueChange={(value) => field.onChange(value === "self" ? undefined : value)}>
+                    <FormControl>
+                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    </FormControl>
+                    <SelectContent className="max-h-[260px]">
+                      <SelectItem value="self">Moi-même</SelectItem>
+                      {agents.map((agent) => <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             {/* Notes */}
             <FormField

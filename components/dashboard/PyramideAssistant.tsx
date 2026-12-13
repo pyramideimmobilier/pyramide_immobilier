@@ -13,6 +13,8 @@ import { AssistantClientResult } from "./AssistantClientResult";
 import { AssistantVisitMessage } from "./AssistantVisitMessage";
 import { AssistantVisitProposal } from "./AssistantVisitProposal";
 import { ScheduleVisitForm } from "@/components/visits/ScheduleVisitDialog";
+import { fetchVisitClientMessage } from "@/lib/actions/visit.action";
+import type { VisitMessageDraft } from "@/lib/assistant-visit-message";
 import { formatLegacyPlurals } from "@/lib/pluralize";
 import { Input } from "@/components/ui/input";
 
@@ -411,12 +413,24 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
 
 /** "Organise une visite": the visit form of the Visites page, in the chat, with what the message gave. */
 function VisitFormCard({ draft }: { draft: NonNullable<Reply["visitForm"]> }) {
-  const [state, setState] = useState<{ done?: string; closed?: boolean }>({});
+  const [state, setState] = useState<{ done?: string; closed?: boolean; message?: VisitMessageDraft }>({});
   if (state.closed) return <p className="mt-2 text-xs text-muted-foreground">Visite abandonnée.</p>;
-  if (state.done) return <p className="mt-2 font-medium">Visite planifiée : {state.done}</p>;
+  if (state.done) {
+    return (
+      <div className="mt-2 space-y-1">
+        <p className="font-medium">Visite confirmée et ajoutée au planning : {state.done}</p>
+        <p className="text-xs text-muted-foreground">L’agent est notifié et un suivi est ajouté au client.</p>
+        {state.message && <AssistantVisitMessage draft={state.message} />}
+      </div>
+    );
+  }
   return (
     <div className="mt-3 min-w-0 rounded-lg border bg-background p-3">
-      <ScheduleVisitForm initial={draft} onDone={(summary) => setState({ done: summary })} onCancel={() => setState({ closed: true })} cancelLabel="Annuler" />
+      <ScheduleVisitForm initial={draft} cancelLabel="Annuler" onCancel={() => setState({ closed: true })}
+        onDone={(summary, visitId) => {
+          setState({ done: summary });
+          if (visitId) void fetchVisitClientMessage(visitId).then((result) => result.data && setState({ done: summary, message: result.data }));
+        }} />
     </div>
   );
 }
