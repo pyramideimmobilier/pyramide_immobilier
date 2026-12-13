@@ -18,7 +18,7 @@ import { answerDocumentQuestion, isDocumentQuestion } from "@/lib/assistant-docu
 import { dailyAssistantPlan } from "@/lib/assistant-briefing";
 import { pipelineInput, parsePipelineDetails, pipelineInstructions, runPipelineAction, type PipelineContext } from "@/lib/assistant-pipeline";
 import { canUseAssistantOperations } from "@/constants/values";
-import { createFromAssistant, creationIntents, creationInstructions, type CreationDraft } from "@/lib/assistant-creation";
+import { createFromAssistant, creationIntents, creationInstructions, shortDraftAnswer, type CreationDraft } from "@/lib/assistant-creation";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { VISIT_SLOT_MS } from "@/lib/visit-slot";
 import { z } from "zod";
@@ -302,11 +302,19 @@ function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; 
   };
 }
 
+const startsNewRecord = (question: string) =>
+  /\b(?:nouveau|nouvelle|new|ajoute[rz]?|cr[ée]e[rz]?|enregistre[rz]?|add|create)\b[^.?!]{0,30}\b(?:client|bien|r[ée]sidence|property|listing)/iu.test(question);
+
 export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
   // Mandates, bons de visite and the register are answered by their own module (no pending creation draft).
   if (!draft && isDocumentQuestion(question)) {
     const documents = await answerDocumentQuestion(question, history, access);
     if (documents) return { ...documents, conversationTitle: "Documents" };
+  }
+  // "Acheteur", "appel"… answering the pending new client: continue that draft directly, without the model.
+  if (draft && shortDraftAnswer(draft, question)) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
+    return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
@@ -385,7 +393,8 @@ async function executeAgencyQuestion(plan: z.infer<typeof agencyPlanSchema>, que
   }
   if (plan.intent === "create_client" || plan.intent === "create_listing" || plan.intent === "create_residence") {
     return {
-      ...await createFromAssistant(access, plan.intent, plan.creation ?? {}, plan.continueCreation ? draft : undefined, plan.language, question),
+      // The pending draft is kept unless the message clearly starts another record ("nouveau client …").
+      ...await createFromAssistant(access, plan.intent, plan.creation ?? {}, plan.continueCreation || (draft?.intent === plan.intent && !startsNewRecord(question)) ? draft : undefined, plan.language, question),
       interpretation: "ai",
     };
   }

@@ -303,6 +303,23 @@ function ListingCard({ record, onSend, disabled }: { record: ResultRow; onSend?:
   );
 }
 
+/** A missing free field of the creation card (phone, name…): typed here and sent like a chat answer. */
+function CreationCardInput({ field, onAnswer, disabled }: { field: NonNullable<NonNullable<Reply["creationCard"]>["missing"]>[number]; onAnswer: (prompt: string) => unknown; disabled?: boolean }) {
+  const [value, setValue] = useState("");
+  const send = () => { if (value.trim()) void onAnswer(`${field.prefix ?? field.label} : ${value.trim()}`); };
+  return (
+    <form className="space-y-1.5" onSubmit={(event) => { event.preventDefault(); send(); }}>
+      <label htmlFor={`creation-${field.key}`} className="text-xs text-muted-foreground">{field.label}</label>
+      <div className="flex gap-2">
+        <input id={`creation-${field.key}`} value={value} onChange={(event) => setValue(event.target.value)} disabled={disabled}
+          placeholder={field.placeholder} inputMode={/phone/i.test(field.key) ? "tel" : undefined} autoComplete="off"
+          className="h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
+        <Button type="submit" size="sm" disabled={disabled || !value.trim()}>OK</Button>
+      </div>
+    </form>
+  );
+}
+
 function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["creationCard"]>; onAnswer: (prompt: string) => unknown; disabled?: boolean }) {
   return (
     <div className="mt-3 space-y-3 rounded-xl border bg-card p-3 text-card-foreground">
@@ -310,6 +327,16 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
         <Plus className="size-4" strokeWidth={1.75} aria-hidden />
         {card.title}
       </p>
+      {!!card.fields?.length && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          {card.fields.map((field) => (
+            <div key={field.label} className="contents">
+              <dt className="text-muted-foreground">{field.label}</dt>
+              <dd className="font-medium">{field.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {!!card.choices.length && (
         <div className="space-y-1.5">
           <p className="text-xs text-muted-foreground">Type de client</p>
@@ -323,6 +350,21 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
           </div>
         </div>
       )}
+      {card.missing?.map((field) => field.choices ? (
+        <div key={field.key} className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">{field.label}</p>
+          <div className="flex flex-wrap gap-2">
+            {field.choices.map((choice) => (
+              <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)}
+                className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
+                {choice.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <CreationCardInput key={field.key} field={field} disabled={disabled} onAnswer={onAnswer} />
+      ))}
       <div className="flex justify-end">
         <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => void onAnswer(card.cancelPrompt)}>Annuler</Button>
       </div>
