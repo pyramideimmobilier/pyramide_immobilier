@@ -3,7 +3,8 @@
 import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
 // Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
-const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni" };
+// Prices are typed in DA; the form shows the same amount in centimes below the field.
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate" };
 // Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
 const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
 export const SIGN_PLACE = "Oran";
@@ -64,6 +65,8 @@ const MODELS: DocumentTemplate[] = [
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
       field("propertyPrice", "PRICE", "Prix de la vente", "........................................................."),
       field("propertyPriceMin", "PRICE_MIN", "Prix minimal", ".................................................................."),
+      // "Jouissance : … les biens vendus seront libres le ……/……/…… de toute occupation"
+      field("propertyFreeDate", "FREE_DATE", "Libre de toute occupation le", "......./......../........."),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
       field("signPlace", "SIGN_PLACE", "Fait à", "...............................", { hidden: true }),
       field("signDate", "SIGN_DATE", "Le (date)", ".................................", { autoDate: true, hidden: true }),

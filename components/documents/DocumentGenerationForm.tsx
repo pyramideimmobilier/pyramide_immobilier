@@ -91,6 +91,21 @@ const pickerMatches = (option: PickerOption, query: string) => {
 
 const formatAmount = (amount: number, currency = "DZD") =>
   `${new Intl.NumberFormat("fr-DZ").format(amount)} ${currency === "DZD" ? "DA" : currency}`;
+// "22 000 000 DA" → "2 milliards 200 millions de centimes", the way agents say prices.
+const inCentimes = (value?: string) => {
+  if (!value || !/^[\d\s\u00a0\u202f.]+(DA)?$/.test(value.trim())) return "";
+  const centimes = Number(value.replace(/\D/g, "")) * 100;
+  if (!centimes) return "";
+  const milliards = Math.floor(centimes / 1e9);
+  const millions = Math.floor((centimes % 1e9) / 1e6);
+  const rest = centimes % 1e6;
+  const parts = [
+    milliards ? `${milliards} milliard${milliards > 1 ? "s" : ""}` : "",
+    millions ? `${millions} million${millions > 1 ? "s" : ""}` : "",
+    rest ? new Intl.NumberFormat("fr-DZ").format(rest) : "",
+  ].filter(Boolean);
+  return `${parts.join(" ")} ${rest ? "centimes" : "de centimes"}`;
+};
 
 export function DocumentGenerationForm({
   template,
@@ -395,10 +410,17 @@ export function DocumentGenerationForm({
           <FormItem>
             <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
             <FormControl>
-              {variable.format === "date" || variable.format === "birthdate" ? (
+              {variable.format === "date" || variable.format === "birthdate" || variable.format === "freedate" ? (
                 // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
                 // What is still to type shows in light grey right after the digits, so the dashes are always there.
                 <DateInput value={field.value || ""} onChange={field.onChange} onBlur={field.onBlur} inputRef={field.ref} />
+              ) : variable.format === "amount" ? (
+                // Typed in DA (digits only, spaced by thousands); the document gets "22 000 000 DA".
+                <div className="relative">
+                  <Input {...field} value={(field.value || "").replace(/\s*DA$/, "")} placeholder="Montant en DA" inputMode="numeric" autoComplete="off" className="pr-10"
+                    onChange={(event) => { const digits = event.target.value.replace(/\D/g, "").slice(0, 13); field.onChange(digits ? formatAmount(Number(digits)) : ""); }} />
+                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">DA</span>
+                </div>
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
@@ -407,6 +429,7 @@ export function DocumentGenerationForm({
               )}
             </FormControl>
             {variable.format === "cni" && <FormDescription className="text-xs">{(field.value || "").length}/18 chiffres</FormDescription>}
+            {variable.format === "amount" && inCentimes(field.value) && <FormDescription className="text-xs">= {inCentimes(field.value)}</FormDescription>}
             <FormMessage />
           </FormItem>
         )}
