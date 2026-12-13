@@ -196,7 +196,8 @@ export type MatchedClient = Client & { matchScore: number };
  * Given a BUYER or RENTER client, return up to 8 listings ranked by match score.
  */
 export async function matchClientToListings(
-  clientId: string
+  clientId: string,
+  agencyWide = false
 ): Promise<ActionResponse<MatchedListing[]>> {
   try {
     await dbConnect();
@@ -222,7 +223,7 @@ export async function matchClientToListings(
 
     const listings = await Listing.find({
       status: statusFilter,
-      agent: client.assignedAgent,
+      ...(!agencyWide ? { agent: client.assignedAgent } : {}),
       archived: { $ne: true },
     })
       .select(
@@ -265,7 +266,8 @@ export async function matchClientToListings(
  * Given a listing, return up to 8 BUYER/RENTER clients ranked by match score.
  */
 export async function matchListingToClients(
-  listingId: string
+  listingId: string,
+  agencyWide = false
 ): Promise<ActionResponse<MatchedClient[]>> {
   try {
     await dbConnect();
@@ -292,7 +294,7 @@ export async function matchListingToClients(
     const clients = await Client.find({
       archived: false,
       type: { $in: typeFilter },
-      assignedAgent: listing.agent,
+      ...(!agencyWide ? { assignedAgent: listing.agent } : {}),
     })
       .select(
         "referenceCode firstName lastName type city wantedPropertyType wantedLayoutNotation rooms budgetMin budgetMax phone"

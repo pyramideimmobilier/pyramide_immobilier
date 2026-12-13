@@ -61,6 +61,7 @@ interface Props {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function MatchingView({ clients, listings }: Props) {
+  const [agencyWide, setAgencyWide] = useState(false);
   // Clients tab state
   const [clientSearch, setClientSearch] = useState("");
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -112,7 +113,7 @@ export default function MatchingView({ clients, listings }: Props) {
     setSelectedClientId(clientId);
     setMatchedListings([]);
     startTransition(async () => {
-      const result = await matchClientToListings(clientId);
+      const result = await matchClientToListings(clientId, agencyWide);
       if (result.success) setMatchedListings(result.data ?? []);
     });
   }
@@ -126,7 +127,7 @@ export default function MatchingView({ clients, listings }: Props) {
     setSelectedListingId(listingId);
     setMatchedClients([]);
     startTransition(async () => {
-      const result = await matchListingToClients(listingId);
+      const result = await matchListingToClients(listingId, agencyWide);
       if (result.success) setMatchedClients(result.data ?? []);
     });
   }
@@ -135,6 +136,10 @@ export default function MatchingView({ clients, listings }: Props) {
 
   return (
     <Tabs defaultValue="clients">
+      <label className="mb-4 flex w-fit items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+        <input type="checkbox" checked={agencyWide} onChange={(event) => { setAgencyWide(event.target.checked); setSelectedClientId(null); setSelectedListingId(null); setMatchedListings([]); setMatchedClients([]); }} />
+        Rechercher dans toute l’agence
+      </label>
       <TabsList className="mb-6">
         <TabsTrigger value="clients" className="gap-2">
           <Users className="w-4 h-4" />

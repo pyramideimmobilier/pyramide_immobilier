@@ -314,7 +314,7 @@ export default function ClientsTable({
               {canAssignAgent && (
                 <TableHead className="w-[190px] text-center">Agent</TableHead>
               )}
-              <TableHead>Pipeline status</TableHead>
+              <TableHead>Étape du parcours</TableHead>
               <TableHead>C.R.</TableHead>
               <TableHead>Suivi</TableHead>
             </TableRow>

@@ -4,7 +4,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
-import { Slider } from "./ui/slider";
 import {
   Select,
   SelectTrigger,
@@ -463,44 +462,20 @@ export default function ListingFilterDashboard({
               {/* Sale price */}
               <div className="min-w-0 space-y-2">
                 <p className="text-xs font-medium">Prix vente / achat</p>
-                <Slider
-                  value={salePriceRange}
-                  onValueChange={(v) =>
-                    setSalePriceRange(v as [number, number])
-                  }
-                  min={SALE_PRICE_RANGE_MIN}
-                  max={SALE_PRICE_RANGE_MAX}
-                  step={1000000}
-                />
-                <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground min-[420px]:flex-row min-[420px]:justify-between">
-                  <span className="whitespace-nowrap">
-                    {formatPriceAlgeria(salePriceRange[0])}
-                  </span>
-                  <span className="whitespace-nowrap">
-                    {formatPriceAlgeria(salePriceRange[1])}
-                  </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input type="number" min={0} aria-label="Prix de vente minimum" placeholder="Min" value={salePriceRange[0]} onChange={(e) => setSalePriceRange([Number(e.target.value) || 0, salePriceRange[1]])} />
+                  <Input type="number" min={0} aria-label="Prix de vente maximum" placeholder="Max" value={salePriceRange[1]} onChange={(e) => setSalePriceRange([salePriceRange[0], Number(e.target.value) || 0])} />
                 </div>
+                <p className="text-xs text-muted-foreground">{formatPriceAlgeria(salePriceRange[0])} — {formatPriceAlgeria(salePriceRange[1])}</p>
               </div>
               {/* Rent price */}
               <div className="min-w-0 space-y-2">
                 <p className="text-xs font-medium">Prix location</p>
-                <Slider
-                  value={rentPriceRange}
-                  onValueChange={(v) =>
-                    setRentPriceRange(v as [number, number])
-                  }
-                  min={RENT_PRICE_RANGE_MIN}
-                  max={RENT_PRICE_RANGE_MAX}
-                  step={5000}
-                />
-                <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground min-[420px]:flex-row min-[420px]:justify-between">
-                  <span className="whitespace-nowrap">
-                    {rentPriceRange[0].toLocaleString()} DZD
-                  </span>
-                  <span className="whitespace-nowrap">
-                    {rentPriceRange[1].toLocaleString()} DZD
-                  </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input type="number" min={0} aria-label="Loyer minimum" placeholder="Min" value={rentPriceRange[0]} onChange={(e) => setRentPriceRange([Number(e.target.value) || 0, rentPriceRange[1]])} />
+                  <Input type="number" min={0} aria-label="Loyer maximum" placeholder="Max" value={rentPriceRange[1]} onChange={(e) => setRentPriceRange([rentPriceRange[0], Number(e.target.value) || 0])} />
                 </div>
+                <p className="text-xs text-muted-foreground">{rentPriceRange[0].toLocaleString()} — {rentPriceRange[1].toLocaleString()} DZD</p>
               </div>
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

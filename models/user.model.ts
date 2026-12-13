@@ -19,6 +19,7 @@ export interface IUser {
   activeProfile?: "ADMIN" | "AGENT";
   profileImage?: string;
   phone?: string;
+  isActive: boolean;
   twoFactorEnabled: boolean;
   twoFactorSecret?: string;
   // Calendar settings
@@ -47,6 +48,7 @@ const UserSchema = new Schema<IUser>(
     name: { type: String },
     email: { type: String, required: true, unique: true },
     phone: { type: String },
+    isActive: { type: Boolean, default: true, index: true },
     profileImage: { type: String },
     role: {
       type: String,

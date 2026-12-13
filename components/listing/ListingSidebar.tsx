@@ -101,7 +101,7 @@ export default function ListingSidebar({
             <p className="text-xs text-muted-foreground mb-1">Nom</p>
             <p className="font-medium">{agentName}</p>
           </div>
-          {listing.agent?.phone && (
+          {isStaff && listing.agent?.phone && (
             <div>
               <p className="text-xs text-muted-foreground mb-1">Téléphone</p>
               <a
@@ -115,7 +115,7 @@ export default function ListingSidebar({
               </a>
             </div>
           )}
-          {listing.agent?.email && (
+          {isStaff && listing.agent?.email && (
             <div>
               <p className="text-xs text-muted-foreground mb-1">Email</p>
               <a

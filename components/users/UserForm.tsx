@@ -31,6 +31,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Loader2, UserPlus, Save } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 
 import {
   CreateUserSchema,
@@ -62,13 +63,14 @@ export default function UserForm({ user, mode = "create" }: UserFormProps) {
   const isEditing = mode === "edit" && user;
 
   const form = useForm<CreateUserInput | UpdateUserInput>({
-    resolver: zodResolver(isEditing ? UpdateUserSchema : CreateUserSchema),
+    resolver: zodResolver((isEditing ? UpdateUserSchema : CreateUserSchema) as never) as never,
     defaultValues: {
       firstname: user?.firstname || "",
       lastname: user?.lastname || "",
       email: user?.email || "",
       phone: user?.phone || "",
       role: (user?.role as Role) || "AGENT",
+      isActive: user?.isActive ?? true,
       ...(isEditing ? {} : { password: "", confirmPassword: "" }),
     },
   });
@@ -177,6 +179,15 @@ export default function UserForm({ user, mode = "create" }: UserFormProps) {
                 </FormItem>
               )}
             />
+
+            {isEditing && (
+              <FormField control={form.control} name="isActive" render={({ field }) => (
+                <FormItem className="flex items-center gap-3 rounded-lg border p-4">
+                  <FormControl><Checkbox checked={field.value as boolean} onCheckedChange={field.onChange} /></FormControl>
+                  <div><FormLabel>Compte actif</FormLabel><p className="text-sm text-muted-foreground">Décochez pour empêcher cet utilisateur de se connecter.</p></div>
+                </FormItem>
+              )} />
+            )}
 
             <FormField
               control={form.control}

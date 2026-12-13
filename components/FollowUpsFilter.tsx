@@ -25,7 +25,7 @@ const TYPE_OPTIONS = [
   { value: "COLD", label: "Cold" },
   { value: "WARM", label: "Warm" },
   { value: "HOT", label: "Hot" },
-  { value: "CUSTOM", label: "Custom" },
+  { value: "CUSTOM", label: "Personnalisé" },
 ];
 
 const STATUS_OPTIONS = [

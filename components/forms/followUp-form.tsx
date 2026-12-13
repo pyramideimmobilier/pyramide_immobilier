@@ -37,6 +37,7 @@ import { createFollowUp } from "@/lib/actions/followUp.action";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import ROUTES from "@/constants/routes";
+import { Combobox } from "@/components/ui/combobox";
 
 interface FollowUpFormProps {
   listings: Listing[];
@@ -113,21 +114,25 @@ export function FollowUpForm({
           render={({ field }) => (
             <FormItem>
               <FormLabel>Bien immobilier</FormLabel>
-              <Select onValueChange={field.onChange}>
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Sélectionner un bien" />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="AUTRE">Autre</SelectItem>
-                  {listings.map((l) => (
-                    <SelectItem key={l._id} value={l._id}>
-                      {l.referenceCode || l.title?.slice(0, 60)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <FormControl>
+                <Combobox
+                  value={field.value}
+                  onSelect={field.onChange}
+                  placeholder="Sélectionner un bien"
+                  searchPlaceholder="Référence, titre, ville ou adresse…"
+                  options={[
+                    { value: "AUTRE", label: "Autre / aucun bien" },
+                    ...listings.map((l) => ({
+                      value: l._id,
+                      label: l.referenceCode || l.title?.slice(0, 60) || "Bien sans titre",
+                      metadata: l.location?.city,
+                      searchableText: [l.referenceCode, l.title, l.location?.city, l.location?.address]
+                        .filter(Boolean)
+                        .join(" "),
+                    })),
+                  ]}
+                />
+              </FormControl>
               <FormMessage />
             </FormItem>
           )}

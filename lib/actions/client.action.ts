@@ -35,7 +35,7 @@ import { CLIENT_AGENT_ROLES, ClientQualification, canUseAssistantOperations, isE
 import dbConnect from "../mongoose";
 import { buildPhoneKeys, phoneSearchVariants } from "../phone";
 
-type DuplicateClientSummary = { referenceCode: string; archived?: boolean };
+type DuplicateClientSummary = { _id: Types.ObjectId; referenceCode: string; firstName?: string; lastName?: string; archived?: boolean };
 
 async function findClientWithPhone(phoneKeys: string[], excludeId?: string): Promise<DuplicateClientSummary | null> {
   if (!phoneKeys.length) return null;
@@ -47,7 +47,20 @@ async function findClientWithPhone(phoneKeys: string[], excludeId?: string): Pro
       { phone: { $in: variants } },
       { phone2: { $in: variants } },
     ],
-  }).select("referenceCode archived").lean() as unknown as DuplicateClientSummary | null;
+  }).select("referenceCode firstName lastName archived").lean() as unknown as DuplicateClientSummary | null;
+}
+
+export async function checkClientPhone(phone: string): Promise<ActionResponse<{ id: string; referenceCode: string; name: string } | null>> {
+  try {
+    const user = await getUserBySessionEmail();
+    if (!user.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    await dbConnect();
+    const duplicate = await findClientWithPhone(buildPhoneKeys(phone));
+    if (!duplicate) return { success: true, data: null };
+    return { success: true, data: { id: duplicate._id.toString(), referenceCode: duplicate.referenceCode, name: [duplicate.firstName, duplicate.lastName].filter(Boolean).join(" ") } };
+  } catch (error) {
+    return handleError(error) as ErrorResponse;
+  }
 }
 import { revalidatePath } from "next/cache";
 import ROUTES from "@/constants/routes";

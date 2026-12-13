@@ -38,7 +38,7 @@ export default async function MatchingPage({ searchParams }: { searchParams: Pro
       <div className="mb-6">
         <SectionHeader
           title="Matching"
-          subtitle="Correspondances calculées uniquement dans le portefeuille d’un même agent."
+          subtitle="Correspondances dans le portefeuille sélectionné ou, au choix, dans toute l’agence."
         />
       </div>
       {isAdmin && (

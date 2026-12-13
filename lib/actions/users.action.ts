@@ -314,7 +314,11 @@ export async function updateUser(
     if (newEmail) {
       const [existingUser, existingLogin] = await Promise.all([
         User.findOne({ email: newEmail, _id: { $ne: id } }),
-        Account.findOne({ provider: "credentials", providerAccountId: newEmail, userId: { $ne: id } }),
+        Account.findOne({
+          provider: "credentials",
+          providerAccountId: newEmail,
+          userId: { $ne: id },
+        }),
       ]);
 
       if (existingUser || existingLogin) {
@@ -339,9 +343,28 @@ export async function updateUser(
       }
     }
 
-    const user = await User.findByIdAndUpdate(id, updateData, {
-      new: true,
-    }).lean();
+    const session = await mongoose.startSession();
+    let user;
+    try {
+      session.startTransaction();
+      user = await User.findByIdAndUpdate(id, updateData, {
+        new: true,
+        session,
+      });
+      if (user && newEmail) {
+        await Account.updateMany(
+          { userId: user._id, provider: "credentials" },
+          { $set: { providerAccountId: newEmail } },
+          { session }
+        );
+      }
+      await session.commitTransaction();
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      session.endSession();
+    }
 
     if (!user) {
       return {
@@ -349,15 +372,6 @@ export async function updateUser(
         error: { message: "Utilisateur introuvable" },
         status: 404,
       };
-    }
-
-    // Sign-in looks up the password login by email, so move it to the new email.
-    // The password is unchanged: the user signs in with the new email and the same password.
-    if (newEmail) {
-      await Account.updateMany(
-        { userId: id, provider: "credentials" },
-        { $set: { providerAccountId: newEmail } }
-      );
     }
 
     revalidatePath("/dashboard/users");

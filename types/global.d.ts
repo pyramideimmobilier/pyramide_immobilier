@@ -27,6 +27,7 @@ interface User {
   activeProfile?: "ADMIN" | "AGENT";
   profileImage?: string;
   phone?: string;
+  isActive?: boolean;
   twoFactorEnabled: boolean;
   twoFactorSecret?: string;
 }

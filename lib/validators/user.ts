@@ -59,6 +59,7 @@ export const UpdateUserSchema = z.object({
   phone: z.string().optional(),
 
   role: z.enum(ROLES, { message: "Veuillez sélectionner un rôle valide." }).optional(),
+  isActive: z.boolean().optional(),
 });
 
 export type CreateUserInput = z.infer<typeof CreateUserSchema>;

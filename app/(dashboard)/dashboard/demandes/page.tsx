@@ -105,7 +105,7 @@ export default async function DemandesPage({
       {(activeTab === "all" || activeTab === "archive") && (
         <div className="space-y-3">
           {activeTab === "all" && (
-            <h3 className="text-sm font-semibold">Client Archive Requests</h3>
+            <h3 className="text-sm font-semibold">Demandes d’archivage client</h3>
           )}
           <ArchiveRequestsList
             requests={archiveRequests as unknown as ArchiveRequestItem[]}

@@ -42,7 +42,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           const existingUser = await User.findById(existingAccount.userId);
 
-          if (!existingUser) return null;
+          if (!existingUser || existingUser.isActive === false) return null;
 
           const isValidPassword = await bcrypt.compare(
             password,

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { cn, formatPriceAlgeria } from "@/lib/utils";
 import { useEffect, useState } from "react";
 
-import { createClient } from "@/lib/actions/client.action";
+import { checkClientPhone, createClient } from "@/lib/actions/client.action";
 import { clientSchema } from "@/lib/validators/client";
 import { ClientType } from "@/models/client.model";
 
@@ -57,6 +57,7 @@ const WANTED_PROPERTY_TYPES = [
 export default function ClientCreateForm() {
   const [countryId, setCountryId] = useState<CountryId>("DZ");
   const [countryId2, setCountryId2] = useState<CountryId>("DZ");
+  const [existingClient, setExistingClient] = useState<{ id: string; referenceCode: string; name: string } | null>(null);
   const form = useForm<ClientFormValues>({
     resolver: zodResolver(clientSchema),
     defaultValues: {
@@ -87,11 +88,16 @@ export default function ClientCreateForm() {
 
   const router = useRouter();
   const selectedProfileKind = form.watch("profileKind");
+  const watchedPhone = form.watch("phone");
   useEffect(() => {
-    if (selectedProfileKind === "BROKER" || form.getValues("type") === "INTERMEDIARY") {
-      form.setValue("type", "BUYER");
-    }
-  }, [form, selectedProfileKind]);
+    setExistingClient(null);
+    if (!/^\+\d{8,15}$/.test(watchedPhone)) return;
+    const timer = window.setTimeout(async () => {
+      const result = await checkClientPhone(watchedPhone);
+      if (result.success) setExistingClient(result.data ?? null);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [watchedPhone]);
   const onSubmit = async (values: ClientFormValues) => {
     const result = await createClient(values);
 
@@ -211,6 +217,12 @@ export default function ClientCreateForm() {
                       </div>
                     </FormControl>
                     <FormMessage />
+                    {existingClient && (
+                      <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                        Ce numéro appartient déjà à {existingClient.name || existingClient.referenceCode}.{" "}
+                        <button type="button" className="font-semibold underline" onClick={() => router.push(ROUTES.CLIENT_DETAIL(existingClient.id))}>Ouvrir la fiche / ajouter une demande</button>
+                      </div>
+                    )}
                   </FormItem>
                 );
               }}
@@ -322,7 +334,6 @@ export default function ClientCreateForm() {
             )} />
 
             {/* Client Type */}
-            {selectedProfileKind === "INDIVIDUAL" && (
             <FormField
               control={form.control}
               name="type"
@@ -341,20 +352,13 @@ export default function ClientCreateForm() {
                     <SelectContent>
                       <SelectItem value="BUYER">Acheteur</SelectItem>
                       <SelectItem value="RENTER">Loueur</SelectItem>
-                      <SelectItem value="INVESTOR">Investisseur</SelectItem>
+                      {selectedProfileKind === "INDIVIDUAL" && <SelectItem value="INVESTOR">Investisseur</SelectItem>}
                     </SelectContent>
                   </Select>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            )}
-
-            {selectedProfileKind === "BROKER" && (
-              <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900 dark:border-violet-900 dark:bg-violet-950/30 dark:text-violet-100">
-                Cette fiche sera enregistrée comme courtier immobilier avec le type acheteur par défaut.
-              </div>
-            )}
 
             <FormField control={form.control} name="leadSource" render={({ field }) => (
               <FormItem><FormLabel>Source du lead</FormLabel><Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger><SelectValue placeholder="Sélectionner la provenance" /></SelectTrigger></FormControl><SelectContent>{LEAD_SOURCES.filter((source) => source.value !== "UNKNOWN").map((source) => <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>
