@@ -21,6 +21,17 @@ export const visitConfirmationInput = z.object({
   listing: z.string().trim().min(1).max(120).nullish(),
 });
 
+/** The visit form shown in the chat, pre-filled with what the message gave. */
+export type VisitFormDraft = {
+  client?: { value: string; label: string; metadata?: string };
+  listing?: { value: string; label: string; metadata?: string };
+  external?: { agency?: string; address?: string };
+  /** The agent named in the message: the visit is assigned to them. */
+  agent?: { id: string; name: string };
+  date?: string;
+  time?: string;
+};
+
 export type VisitContext = {
   clientId?: string;
   listingId?: string;
@@ -264,32 +275,21 @@ export async function confirmAssistantVisit(
   }
   const visitClient: { _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; phone?: string; phone2?: string } | undefined = client ?? createdClient;
 
-  // Property, date or time still missing for a known client: one form in the card.
-  if (visitClient && (!hasProperty || !date || !time) && !newClient) {
-    return {
-      answer: say("Pour ajouter la visite, indiquez : ", "To add the visit, please provide: ", "لإضافة الزيارة، حدد: ", "Bach nzid la visite, 3tini : ") + [!hasProperty ? (external ? say("l’agence et l’adresse du bien", "the agency and the property address", "الوكالة وعنوان العقار", "l’agence w l’adresse ta3 l’bien") : say("le bien", "the property", "العقار", "l’bien")) : "", !date ? say("la date", "the date", "التاريخ", "la date") : "", !time ? say("l’heure", "the time", "الساعة", "l’heure") : ""].filter(Boolean).join(", ") + ".",
-      visitContext,
-      creationCard: {
-        title: "Nouvelle visite", choices: [], cancelPrompt: VISIT_CANCEL_PROMPT,
-        fields: [
-          { label: "Client", value: [visitClient.firstName, visitClient.lastName].filter(Boolean).join(" ") || visitClient.referenceCode || "" },
-          ...(propertyLabel ? [{ label: "Bien", value: propertyLabel }] : []),
-          ...(agent ? [{ label: "Agent", value: [agent.firstname, agent.lastname].filter(Boolean).join(" ") }] : []),
-          ...(date ? [{ label: "Date", value: date.split("-").reverse().join("/") }] : []),
-        ],
-        missing: visitSlotFields(Boolean(listing), date, time, external),
-      },
-    };
-  }
-
-  const missing = [
-    ...(!visitClient ? [say("le nom ou la référence du client", "the client’s name or reference", "اسم الزبون أو مرجعه", "esm l’client wela référence")] : []),
-    ...(!hasProperty ? [say("la référence ou le titre du bien", "the property reference or title", "مرجع العقار أو عنوانه", "référence wela titre ta3 l’bien")] : []),
-    ...(!date ? [say("la date", "the date", "التاريخ", "la date")] : []),
-    ...(!time ? [say("l’heure", "the time", "الساعة", "l’heure")] : []),
-  ];
+  // Client, property, date or time still missing: the visit form of the Visites page, in the chat,
+  // with what the message already gave. The person completes it and plans the visit from there.
   if (!visitClient || !hasProperty || !date || !time) {
-    return { answer: say("Pour ajouter la visite, indiquez : ", "To add the visit, please provide: ", "لإضافة الزيارة، حدد: ", "Bach nzid la visite, 3tini : ") + missing.join(", ") + ".", visitContext };
+    return {
+      answer: say("Complétez la visite :", "Complete the visit:", "أكملي بيانات الزيارة:", "Kemmli la visite :"),
+      visitContext: { pending: false },
+      visitForm: {
+        ...(visitClient ? { client: { value: String(visitClient._id), label: [visitClient.firstName, visitClient.lastName].filter(Boolean).join(" ") || visitClient.phone || "Client", ...(visitClient.referenceCode ? { metadata: visitClient.referenceCode } : {}) } } : {}),
+        ...(listing ? { listing: { value: String(listing._id), label: listing.title || "Sans titre", ...(listing.referenceCode ? { metadata: listing.referenceCode } : {}) } } : {}),
+        ...(external ? { external: { agency: external.agency, address: external.address } } : {}),
+        ...(agent ? { agent: { id: agentId, name: [agent.firstname, agent.lastname].filter(Boolean).join(" ") } } : {}),
+        ...(date ? { date } : {}),
+        ...(time ? { time } : {}),
+      } satisfies VisitFormDraft,
+    };
   }
 
   const localDateTime = `${date}T${time}`;

@@ -50,13 +50,20 @@ function shapeBox(tag: string, body: string, frame: (style: Record<string, strin
 }
 
 /** Rewrites a .docx so docx-preview can show it; returns the boxes to draw after rendering. */
-export function prepareDocxForPreview(data: ArrayBuffer): { file: Blob; boxes: Box[]; continuous: boolean[] } {
+export function prepareDocxForPreview(data: ArrayBuffer): { file: Blob; boxes: Box[]; continuous: boolean[]; anchors: Anchor[] } {
   const zip = new PizZip(data);
   for (const name of ["word/styles.xml", "word/document.xml"]) {
     const xml = zip.file(name)?.asText();
     if (xml) zip.file(name, xml.replace(/<w:(bidi|rtl)(\s+w:val="[^"]*")?\s*\/>/g, "").replace(/<w:rtlGutter[^>]*\/>/g, ""));
   }
   let xml = zip.file("word/document.xml")!.asText();
+  // Floating pictures (the FNAI logo): where Word puts them, from their column and paragraph.
+  const emuToPt = (value?: string) => Number(value ?? 0) / 12700;
+  const anchors: Anchor[] = Array.from(xml.matchAll(/<wp:anchor\b[\s\S]*?<\/wp:anchor>/g), ([anchor]) => ({
+    x: emuToPt(/<wp:positionH relativeFrom="(?:column|margin)"><wp:posOffset>(-?\d+)</.exec(anchor)?.[1]),
+    y: emuToPt(/<wp:positionV relativeFrom="paragraph"><wp:posOffset>(-?\d+)</.exec(anchor)?.[1]),
+    gap: emuToPt(attr(anchor, "distR") ?? "114300"),
+  }));
   const boxes: Box[] = [];
   const moved: string[] = [];
   let count = 0;
@@ -96,7 +103,25 @@ export function prepareDocxForPreview(data: ArrayBuffer): { file: Blob; boxes: B
   zip.file("word/document.xml", xml);
   // A "continuous" section goes on the same page as the one before it, not on a new page.
   const continuous = Array.from(xml.matchAll(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g), (match) => /<w:type w:val="continuous"/.test(match[0]));
-  return { file: zip.generate({ type: "blob" }) as Blob, boxes, continuous };
+  return { file: zip.generate({ type: "blob" }) as Blob, boxes, continuous, anchors };
+}
+
+type Anchor = { x: number; y: number; gap: number }; // in pt
+
+/** docx-preview floats a picture at the left of its column and ignores its offsets: the logo then
+ * covers the title box beside it. Moves each floating picture to its offset, as Word does. */
+export function placeAnchors(doc: Document, anchors: Anchor[]) {
+  const floating = Array.from(doc.querySelectorAll<HTMLImageElement>("section.docx img"))
+    .map((image) => image.parentElement as HTMLElement)
+    .filter((holder) => holder && /float:\s*(left|right)/.test(holder.getAttribute("style") ?? ""));
+  if (floating.length !== anchors.length) return;
+  const pxPerPt = 4 / 3;
+  floating.forEach((holder, index) => {
+    const { x, y, gap } = anchors[index];
+    holder.style.marginLeft = `${x * pxPerPt}px`;
+    holder.style.marginTop = `${y * pxPerPt}px`;
+    holder.style.marginRight = `${gap * pxPerPt}px`;
+  });
 }
 
 /** docx-preview starts each section on a new page: put continuous sections back on the page before.
@@ -134,6 +159,52 @@ export function dropEmptySections(doc: Document) {
     const empty = !article?.textContent?.trim() && !section.querySelector("img, svg, :scope > div");
     if (empty) section.remove();
   }
+}
+
+/** A floating picture must not run onto a box drawn beside it (the logo and the title): moves it left,
+ * down to the page's edge, then makes it smaller if it still does not fit. */
+export function separateFloats(doc: Document) {
+  for (const page of Array.from(doc.querySelectorAll<HTMLElement>("section.docx"))) {
+    const boxes = Array.from(page.querySelectorAll<HTMLElement>(":scope > div")).filter((box) => box.style.position === "absolute");
+    for (const image of Array.from(page.querySelectorAll<HTMLImageElement>("img"))) {
+      const holder = image.parentElement as HTMLElement;
+      if (!/float:\s*left/.test(holder.getAttribute("style") ?? "")) continue;
+      const picture = image.getBoundingClientRect();
+      const hit = boxes.map((box) => box.getBoundingClientRect())
+        .filter((box) => box.left > picture.left && box.left < picture.right && box.top < picture.bottom && box.bottom > picture.top);
+      if (!hit.length) continue;
+      const overlap = picture.right - Math.min(...hit.map((box) => box.left)) + 6;
+      const room = picture.left - page.getBoundingClientRect().left - 8;
+      const shift = Math.min(overlap, Math.max(0, room));
+      holder.style.marginLeft = `${(parseFloat(holder.style.marginLeft) || 0) - shift}px`;
+      if (overlap > shift) {
+        const ratio = Math.max(0.6, (picture.width - (overlap - shift)) / picture.width);
+        for (const element of [holder, image]) {
+          element.style.width = `${picture.width * ratio}px`;
+          element.style.height = `${picture.height * ratio}px`;
+        }
+      }
+    }
+  }
+}
+
+/** Word sets the lines of a text box tighter than the browser: a title of three lines ("MANDAT / DE /
+ * VENTE") ran out of its frame and its last line was cut in the PDF. Tightens the lines until it fits. */
+function fitText(box: HTMLElement) {
+  const lines = Array.from(box.querySelectorAll<HTMLElement>("p, span"));
+  const overflows = () => {
+    const inner = box.getBoundingClientRect().bottom - (parseFloat(box.style.borderBottomWidth) || 0) - (parseFloat(box.style.paddingBottom) || 0);
+    const range = box.ownerDocument.createRange();
+    range.selectNodeContents(box);
+    const text = Array.from(range.getClientRects()).filter((rect) => rect.height > 0);
+    // A few pixels to spare: the PDF capture draws text slightly lower and clips it at the frame.
+    return text.length > 0 && Math.max(...text.map((rect) => rect.bottom)) > inner - 4;
+  };
+  for (const height of ["1.15", "1.05", "1"]) {
+    if (!overflows()) return;
+    for (const line of lines) line.style.lineHeight = height;
+  }
+  if (overflows()) box.style.paddingTop = box.style.paddingBottom = "0px";
 }
 
 /** Draws the boxes on the rendered pages and moves their text inside. */
@@ -190,6 +261,7 @@ export function placeBoxes(doc: Document, boxes: Box[]) {
         }
       }
       page.appendChild(div);
+      if (box.hasText) fitText(div);
     }
   }
   // Word wraps text around a text box; here a line that falls on a box with text goes under it.

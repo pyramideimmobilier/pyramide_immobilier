@@ -77,10 +77,10 @@ export function Combobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className={cn("w-full justify-between", className)}
+          className={cn("w-full min-w-0 justify-between overflow-hidden", className)}
           disabled={disabled}
         >
-          <span className="truncate text-left">
+          <span className="min-w-0 truncate text-left">
             {selectedOption
               ? selectedOption.metadata
                 ? `${selectedOption.metadata} – ${selectedOption.label}`

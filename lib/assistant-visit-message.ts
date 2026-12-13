@@ -10,6 +10,7 @@ export function buildVisitMessage(
   client: { firstName?: string; phone?: string; phone2?: string } | undefined,
   property: string,
   scheduledAt: Date,
+  agent?: { name?: string; phone?: string },
 ): VisitMessageDraft {
   const phone = [client?.phone, client?.phone2].map(normalizePhoneKey)
     .find((number) => number && /^\d{8,15}$/.test(number));
@@ -25,5 +26,6 @@ export function buildVisitMessage(
     : status === "rescheduled"
       ? `Votre visite du bien « ${property} » est déplacée au ${day} à ${time} (heure d’Alger). Merci de nous indiquer si ce nouvel horaire vous convient.`
       : `Votre visite du bien « ${property} », prévue le ${day} à ${time} (heure d’Alger), est annulée. Si vous souhaitez convenir d’un autre créneau, vous pouvez répondre à ce message.`;
-  return { phone: phone ?? null, message: `${hello}\n\n${update}\n\nPyramide Immobilier` };
+  const withAgent = status !== "cancelled" && agent?.name ? `\nVotre agent : ${agent.name}${agent.phone ? ` (${agent.phone})` : ""}.` : "";
+  return { phone: phone ?? null, message: `${hello}\n\n${update}${withAgent}\n\nPyramide Immobilier` };
 }

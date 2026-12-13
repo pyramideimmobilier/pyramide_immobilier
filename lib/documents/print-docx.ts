@@ -1,6 +1,6 @@
 "use client";
 
-import { dropEmptySections, joinSections, placeBoxes, prepareDocxForPreview } from "./docx-layout";
+import { dropEmptySections, joinSections, placeAnchors, placeBoxes, prepareDocxForPreview, separateFloats } from "./docx-layout";
 
 // Lays a .docx out with docx-preview inside an off-screen frame, page by page, as Word would.
 // The same layout is used to print the document and to export it as a PDF, so both match.
@@ -36,15 +36,33 @@ async function renderDocx(file: Blob) {
   await doc.fonts?.ready;
   await new Promise((resolve) => setTimeout(resolve, 100));
   joinSections(doc, prepared.continuous);
+  placeAnchors(doc, prepared.anchors);
   placeBoxes(doc, prepared.boxes);
+  separateFloats(doc);
   dropEmptySections(doc);
   await new Promise((resolve) => setTimeout(resolve, 200));
   return frame;
 }
 
-// Prints a .docx: the browser's print dialog opens on the laid-out document only.
+// Prints a .docx: the same A4 pages as the PDF, one per sheet. Printing the laid-out HTML let the
+// browser cut its pages anywhere (through a frame or a heading), and its "Save as PDF" kept those cuts.
 export async function printDocx(file: Blob) {
-  const frame = await renderDocx(file);
+  const pages = await docxPages(file);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:900px;height:1200px;border:0;";
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument!;
+  doc.open();
+  doc.write("<!doctype html><html><head><meta charset=\"utf-8\"><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;width:210mm;height:297mm;break-after:page;page-break-after:always}img:last-child{break-after:auto;page-break-after:auto}</style></head><body></body></html>");
+  doc.close();
+  for (const page of pages) {
+    const image = doc.createElement("img");
+    image.src = page;
+    doc.body.appendChild(image);
+  }
+  await Promise.all(Array.from(doc.images).map((image) => image.complete ? null : new Promise((resolve) => { image.onload = image.onerror = resolve; })));
   try {
     frame.contentWindow!.focus();
     frame.contentWindow!.print();
@@ -57,13 +75,23 @@ export async function printDocx(file: Blob) {
 // docx-preview does not paginate, so a long page is cut into A4 pages between two lines of text,
 // never through a box. Each page is captured at twice its size so the text stays sharp when printed.
 export async function docxToPdf(file: Blob): Promise<Blob> {
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+  const [{ jsPDF }, pages] = await Promise.all([import("jspdf"), docxPages(file)]);
+  const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
+  pages.forEach((page, index) => {
+    if (index) pdf.addPage("a4", "portrait");
+    pdf.addImage(page, "JPEG", 0, 0, 210, 297, undefined, "FAST");
+  });
+  return pdf.output("blob");
+}
+
+// The document's A4 pages, as images (JPEG data URLs), for the PDF and for printing.
+async function docxPages(file: Blob): Promise<string[]> {
+  const { default: html2canvas } = await import("html2canvas");
   const frame = await renderDocx(file);
   try {
     const doc = frame.contentDocument!;
     const sections = Array.from(doc.querySelectorAll<HTMLElement>("section.docx"));
-    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
-    let first = true;
+    const pages: string[] = [];
     for (const section of sections) {
       const scale = 2;
       const canvas = await html2canvas(section, { scale, backgroundColor: "#ffffff", useCORS: true, logging: false });
@@ -138,14 +166,12 @@ export async function docxToPdf(file: Blob): Promise<Blob> {
         const width = canvas.width * fit;
         context.drawImage(canvas, 0, Math.round(start * scale), canvas.width, Math.round(height * scale),
           Math.round((canvas.width - width) / 2), Math.round(offset * scale), Math.round(width), Math.round(height * scale * fit));
-        if (!first) pdf.addPage("a4", "portrait");
-        first = false;
-        pdf.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 210, 297, undefined, "FAST");
+        pages.push(slice.toDataURL("image/jpeg", 0.92));
         start = end;
         page++;
       }
     }
-    return pdf.output("blob");
+    return pages;
   } finally {
     frame.remove();
   }

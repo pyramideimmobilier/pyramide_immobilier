@@ -25,6 +25,7 @@ import dbConnect from "../mongoose";
 import { revalidatePath } from "next/cache";
 import ROUTES from "@/constants/routes";
 import { notify } from "../notifications/notify";
+import { buildVisitMessage, type VisitMessageDraft } from "../assistant-visit-message";
 import {
   createCalendarEventFromVisit,
   deleteEventFromGoogle,
@@ -847,6 +848,35 @@ export async function fetchVisitStats(): Promise<ActionResponse<VisitStats>> {
       data: { today, week, upcoming, overdue },
       status: 200,
     };
+  } catch (error) {
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+/** The confirmation message for the client of a visit just planned, ready to copy or open in WhatsApp / SMS. Nothing is sent. */
+export async function fetchVisitClientMessage(visitId: string): Promise<ActionResponse<VisitMessageDraft & { bonDeVisiteHref?: string }>> {
+  try {
+    const user = await getUserBySessionEmail();
+    if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    if (!Types.ObjectId.isValid(visitId)) return { success: false, error: { message: "Visite introuvable" }, status: 404 };
+    await dbConnect();
+    const visit = await Visit.findById(visitId).select("client listing agent scheduledAt isExternalListing externalProperty createdBy")
+      .lean<{ client: unknown; listing?: unknown; agent?: unknown; scheduledAt: Date; isExternalListing?: boolean; externalProperty?: { agency?: string; address?: string; propertyType?: string } }>();
+    if (!visit || (!isElevatedRole(user.data.role) && ![visit.agent].map(String).includes(String(user.data._id)) && user.data.role !== "ASSISTANT")) {
+      return { success: false, error: { message: "Visite introuvable" }, status: 404 };
+    }
+    const [client, listing, agent] = await Promise.all([
+      Client.findById(visit.client).select("firstName lastName phone phone2").lean<{ firstName?: string; lastName?: string; phone?: string; phone2?: string }>(),
+      visit.listing ? Listing.findById(visit.listing).select("title referenceCode").lean<{ title?: string; referenceCode?: string }>() : null,
+      visit.agent ? User.findById(visit.agent).select("firstname lastname phone").lean<{ firstname?: string; lastname?: string; phone?: string }>() : null,
+    ]);
+    const property = listing ? listing.title || listing.referenceCode || "Bien immobilier"
+      : [visit.externalProperty?.propertyType, visit.externalProperty?.address].filter(Boolean).join(", ") || "Bien immobilier";
+    // The bon de visite is offered for our own properties (another agency's: later).
+    const { bonDeVisiteHref } = await import("../assistant-visit-confirmation");
+    const message = buildVisitMessage("confirmed", client ? { ...client, firstName: client.firstName || client.lastName } : undefined, property, new Date(visit.scheduledAt),
+      agent ? { name: [agent.firstname, agent.lastname].filter(Boolean).join(" "), phone: agent.phone } : undefined);
+    return { success: true, data: { ...message, ...(visit.listing ? { bonDeVisiteHref: await bonDeVisiteHref(String(visit.client), String(visit.listing), visitId) } : {}) } };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }

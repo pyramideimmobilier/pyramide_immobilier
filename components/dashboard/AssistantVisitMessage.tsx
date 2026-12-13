@@ -25,6 +25,9 @@ export function AssistantVisitMessage({ draft }: { draft: VisitMessageDraft }) {
                 <Button asChild size="sm" className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-center" variant="outline">
                   <a href={`sms:+${draft.phone}?body=${body}`}>Ouvrir le SMS</a>
                 </Button>
+                <Button type="button" size="sm" variant="outline" className="h-auto min-h-11 py-2" onClick={() => void navigator.clipboard.writeText(text)}>
+                  Copier
+                </Button>
               </>
             ) : (
               <>
