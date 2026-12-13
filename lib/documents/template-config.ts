@@ -22,6 +22,8 @@ export interface TemplateVariable {
   /** freedate: a date that may be in the future (the day a sold property is free of occupants). */
   /** count: a whole number of at least 1 (the keys handed over). */
   format?: "date" | "birthdate" | "freedate" | "cni" | "amount" | "count";
+  /** Usual answers offered while typing; any other text is accepted. */
+  options?: string[];
   /** Today's date (JJ-MM-AAAA) as the starting value; it can be changed. */
   todayDefault?: boolean;
 }
@@ -31,7 +33,7 @@ export interface DocumentTemplate {
   name: string;
   filename: string;
   description: string;
-  category: "attestation" | "contract" | "form" | "receipt" | "visit" | "keys";
+  category: "attestation" | "contract" | "form" | "receipt" | "visit" | "keys" | "payment";
   variables: TemplateVariable[];
   icon: string;
   /** Mandates get the next number of the agency's mandate register automatically. */
@@ -58,6 +60,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   receipt: "Reçus",
   visit: "Visites",
   keys: "Clés",
+  payment: "Paiements",
 };
 
 /** Today's date in Algeria, as printed in the documents (DD/MM/YYYY). */

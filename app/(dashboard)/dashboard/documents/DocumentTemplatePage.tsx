@@ -5,12 +5,12 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileDown, FileSignature, FileText, History, Home, KeyRound, type LucideIcon } from "lucide-react";
+import { Banknote, FileDown, FileSignature, FileText, History, Home, KeyRound, type LucideIcon } from "lucide-react";
 import { DOCUMENT_TEMPLATES, DocumentTemplate } from "@/lib/documents/template-config";
 import { cn } from "@/lib/utils";
 import { DocumentGenerationForm } from "@/components/documents/DocumentGenerationForm";
 
-const ICONS: Record<string, LucideIcon> = { FileSignature, Home, FileText, KeyRound };
+const ICONS: Record<string, LucideIcon> = { Banknote, FileSignature, Home, FileText, KeyRound };
 
 // Filter bar by kind of document; more kinds will be added later.
 const FILTERS: Array<{ id: string; label: string; categories?: DocumentTemplate["category"][] }> = [
@@ -18,6 +18,7 @@ const FILTERS: Array<{ id: string; label: string; categories?: DocumentTemplate[
   { id: "mandats", label: "Mandats", categories: ["contract"] },
   { id: "visites", label: "Bons de visite", categories: ["visit"] },
   { id: "cles", label: "Clés", categories: ["keys"] },
+  { id: "paiements", label: "Paiements", categories: ["payment"] },
   { id: "autres", label: "Autres", categories: ["attestation", "form", "receipt"] },
 ];
 

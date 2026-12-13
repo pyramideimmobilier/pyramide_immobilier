@@ -431,6 +431,14 @@ export function DocumentGenerationForm({
                 <Input placeholder={variable.label} {...field} value={field.value || ""} />
               )}
             </FormControl>
+            {!!variable.options?.length && (
+              <div className="flex flex-wrap gap-1.5">
+                {variable.options.map((option) => (
+                  <Button key={option} type="button" size="sm" variant={field.value === option ? "default" : "secondary"} className="h-7 px-2 text-xs"
+                    onClick={() => field.onChange(option)}>{option}</Button>
+                ))}
+              </div>
+            )}
             {variable.format === "cni" && <FormDescription className="text-xs">{(field.value || "").length}/18 chiffres</FormDescription>}
             {variable.format === "amount" && inCentimes(field.value) && <FormDescription className="text-xs">= {inCentimes(field.value)}</FormDescription>}
             <FormMessage />

@@ -4,7 +4,7 @@ import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
 // Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
 // Prices are typed in DA; the form shows the same amount in centimes below the field.
-const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate", propertyKeysDate: "freedate", propertyKeysCount: "count" };
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate", propertyKeysDate: "freedate", propertyKeysCount: "count", paymentAmount: "amount", paymentDate: "date" };
 // Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
 const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
 export const SIGN_PLACE = "Oran";
@@ -180,6 +180,39 @@ const MODELS: DocumentTemplate[] = [
       ],
     };
   }),
+  // A payment received from the client (reservation, deposit…): the conditions are printed for the client to read and sign.
+  {
+    id: "attestation-versement", name: "Attestation de versement", filename: "ATTESTATION DE VERSEMENT.docx",
+    description: "Attestation d’un versement reçu du client (réservation, acompte…)",
+    category: "payment", icon: "Banknote", autoNumber: true,
+    variables: [
+      { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+      { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature et sa localisation" },
+      field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
+      field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+      field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "........................................................"),
+      field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
+      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
+      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
+      field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
+      field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
+      field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
+      field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
+      field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
+      field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
+      field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
+      field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "....................................................."),
+      field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "....................................................."),
+      field("paymentAmount", "AMOUNT", "Montant versé", "..........................", { section: "property" }),
+      // Written in words by the server from the amount.
+      field("paymentAmountWords", "AMOUNT_WORDS", "Montant en lettres", "..................................................", { hidden: true }),
+      field("paymentDate", "PAYMENT_DATE", "Date du versement", "......./......../.........", { section: "property", todayDefault: true }),
+      field("paymentReason", "PAYMENT_REASON", "Motif", "....................", { section: "property", options: ["Réservation du bien", "Acompte", "Avance", "Honoraires"] }),
+      field("paymentMode", "PAYMENT_MODE", "Mode de paiement", "....................", { section: "property", options: ["Espèces", "Chèque", "Virement"] }),
+      field("signPlace", "SIGN_PLACE", "Fait à", "..........................", { hidden: true }),
+      field("signDate", "SIGN_DATE", "Le (date)", ".................................", { autoDate: true, hidden: true }),
+    ],
+  },
 ];
 
 // Left column: the property; right column: the client; below: the document itself (duration, place, date).
@@ -196,6 +229,7 @@ const PROPERTY_TITLES: Record<string, string> = {
   "bon-visite": "Bien visité",
   "remise-cles": "Bien concerné",
   "reception-cles": "Bien concerné",
+  "attestation-versement": "Bien et versement",
 };
 
 export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = MODELS.map((template) => ({

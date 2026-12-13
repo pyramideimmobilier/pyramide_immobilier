@@ -9,6 +9,7 @@ import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
 import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
+import { amountInWords } from "../documents/amount-words";
 import { Types } from "mongoose";
 import { Client, DocumentCounter, GeneratedDocument, Listing, Visit } from "@/models";
 import { canSeeDocumentRegister } from "@/constants/values";
@@ -360,6 +361,11 @@ export async function generateDocument(
       templateData[key] = formattedValue;
     }
     if (number) templateData.MANDATE_NUMBER = number;
+    // Attestation de versement: the amount in words comes from the amount typed.
+    if ("AMOUNT_WORDS" in templateData) {
+      const words = typeof data.paymentAmount === "string" ? amountInWords(data.paymentAmount) : undefined;
+      if (words) templateData.AMOUNT_WORDS = ` ${words} `;
+    }
     // Bon de visite: rows 2 to 4 of the table repeat the date and the visitor for each extra property.
     for (const n of [2, 3, 4]) {
       if (!(`VISIT_DESIGNATION_${n}` in templateData)) continue;
