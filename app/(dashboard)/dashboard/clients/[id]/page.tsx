@@ -4,7 +4,7 @@ import { fetchListingsBySellerClient } from "@/lib/actions/listings.action";
 import { fetchClientDealDone } from "@/lib/actions/negotiation.action";
 import { fetchVisitsByClient } from "@/lib/actions/visit.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
-import { canWorkClientPipeline, isElevatedRole } from "@/constants/values";
+import { canValidateListings, canWorkClientPipeline, isElevatedRole } from "@/constants/values";
 import { notFound } from "next/navigation";
 import ClientDetailPage from "@/components/clients/ClientDetailPage";
 import ClientMatchingPanel from "@/components/clients/ClientMatchingPanel";
@@ -84,7 +84,7 @@ export default async function ClientDetailRoute({
       {client.type === "SELLER" && sellerListingsResult?.success && (
         <div className="container pb-10">
           <ListingTable listings={sellerListingsResult.data ?? []} currentUserId={user.data?._id?.toString()}
-            canValidateAll={isManager} canValidateOwn={user.data?.role === "AGENT"} />
+            canValidate={canValidateListings(user.data?.role)} />
         </div>
       )}
     </>

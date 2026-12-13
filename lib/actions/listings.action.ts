@@ -33,6 +33,7 @@ import {
   canUseAssistantOperations,
   hasFullAccess,
   isElevatedRole,
+  canValidateListings,
 } from "@/constants/values";
 import ROUTES from "@/constants/routes";
 import { clientPrefix } from "../utils";
@@ -1130,16 +1131,9 @@ export async function updateListing(
   }
 }
 
-// Valider / Approuver / Neutre / Désarchiver: the gérant (and admin, developer) on every property,
-// an agent only on the properties he is the agent of or created.
-async function validationDenied(user: { _id: unknown; role: string }, listingId: string): Promise<ErrorResponse | null> {
-  if (isElevatedRole(user.role)) return null;
-  if (user.role === "AGENT") {
-    await dbConnect();
-    const own = await Listing.exists({ _id: listingId, $or: [{ agent: user._id }, { owner: String(user._id) }] });
-    if (own) return null;
-    return { success: false, error: { message: "Vous ne pouvez valider que vos propres biens" }, status: 403 } as ErrorResponse;
-  }
+// Valider / Approuver / Neutre / Désarchiver: the agents and the gérant (and admin, developer), on every property.
+async function validationDenied(user: { role: string }): Promise<ErrorResponse | null> {
+  if (canValidateListings(user.role)) return null;
   return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 } as ErrorResponse;
 }
 
@@ -1165,7 +1159,7 @@ export async function toggleListingValidation(
       };
     }
 
-    const denied = await validationDenied(user.data, listingId);
+    const denied = await validationDenied(user.data);
     if (denied) return denied;
 
     await dbConnect();
@@ -1249,7 +1243,7 @@ export async function approveListingWithoutReference(
       };
     }
 
-    const denied = await validationDenied(user.data, listingId);
+    const denied = await validationDenied(user.data);
     if (denied) return denied;
 
     await dbConnect();
@@ -1312,7 +1306,7 @@ export async function setListingNeutre(
       };
     }
 
-    const denied = await validationDenied(user.data, listingId);
+    const denied = await validationDenied(user.data);
     if (denied) return denied;
 
     await dbConnect();
@@ -1360,7 +1354,7 @@ export async function unarchiveListing(
       };
     }
 
-    const denied = await validationDenied(user.data, listingId);
+    const denied = await validationDenied(user.data);
     if (denied) return denied;
 
     await dbConnect();
