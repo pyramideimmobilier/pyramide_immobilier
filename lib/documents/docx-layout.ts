@@ -50,13 +50,20 @@ function shapeBox(tag: string, body: string, frame: (style: Record<string, strin
 }
 
 /** Rewrites a .docx so docx-preview can show it; returns the boxes to draw after rendering. */
-export function prepareDocxForPreview(data: ArrayBuffer): { file: Blob; boxes: Box[]; continuous: boolean[] } {
+export function prepareDocxForPreview(data: ArrayBuffer): { file: Blob; boxes: Box[]; continuous: boolean[]; anchors: Anchor[] } {
   const zip = new PizZip(data);
   for (const name of ["word/styles.xml", "word/document.xml"]) {
     const xml = zip.file(name)?.asText();
     if (xml) zip.file(name, xml.replace(/<w:(bidi|rtl)(\s+w:val="[^"]*")?\s*\/>/g, "").replace(/<w:rtlGutter[^>]*\/>/g, ""));
   }
   let xml = zip.file("word/document.xml")!.asText();
+  // Floating pictures (the FNAI logo): where Word puts them, from their column and paragraph.
+  const emuToPt = (value?: string) => Number(value ?? 0) / 12700;
+  const anchors: Anchor[] = Array.from(xml.matchAll(/<wp:anchor\b[\s\S]*?<\/wp:anchor>/g), ([anchor]) => ({
+    x: emuToPt(/<wp:positionH relativeFrom="(?:column|margin)"><wp:posOffset>(-?\d+)</.exec(anchor)?.[1]),
+    y: emuToPt(/<wp:positionV relativeFrom="paragraph"><wp:posOffset>(-?\d+)</.exec(anchor)?.[1]),
+    gap: emuToPt(attr(anchor, "distR") ?? "114300"),
+  }));
   const boxes: Box[] = [];
   const moved: string[] = [];
   let count = 0;
@@ -96,7 +103,25 @@ export function prepareDocxForPreview(data: ArrayBuffer): { file: Blob; boxes: B
   zip.file("word/document.xml", xml);
   // A "continuous" section goes on the same page as the one before it, not on a new page.
   const continuous = Array.from(xml.matchAll(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g), (match) => /<w:type w:val="continuous"/.test(match[0]));
-  return { file: zip.generate({ type: "blob" }) as Blob, boxes, continuous };
+  return { file: zip.generate({ type: "blob" }) as Blob, boxes, continuous, anchors };
+}
+
+type Anchor = { x: number; y: number; gap: number }; // in pt
+
+/** docx-preview floats a picture at the left of its column and ignores its offsets: the logo then
+ * covers the title box beside it. Moves each floating picture to its offset, as Word does. */
+export function placeAnchors(doc: Document, anchors: Anchor[]) {
+  const floating = Array.from(doc.querySelectorAll<HTMLImageElement>("section.docx img"))
+    .map((image) => image.parentElement as HTMLElement)
+    .filter((holder) => holder && /float:\s*(left|right)/.test(holder.getAttribute("style") ?? ""));
+  if (floating.length !== anchors.length) return;
+  const pxPerPt = 4 / 3;
+  floating.forEach((holder, index) => {
+    const { x, y, gap } = anchors[index];
+    holder.style.marginLeft = `${x * pxPerPt}px`;
+    holder.style.marginTop = `${y * pxPerPt}px`;
+    holder.style.marginRight = `${gap * pxPerPt}px`;
+  });
 }
 
 /** docx-preview starts each section on a new page: put continuous sections back on the page before.
