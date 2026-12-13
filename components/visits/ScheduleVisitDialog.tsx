@@ -234,12 +234,12 @@ export function ScheduleVisitDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Planifier une visite</DialogTitle>
         </DialogHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="min-w-0 space-y-4">
             {/* External listing toggle */}
             <FormField
               control={form.control}
@@ -401,7 +401,7 @@ export function ScheduleVisitDialog({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Date et heure</FormLabel>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_132px]">
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]">
                     <Popover>
                       <PopoverTrigger asChild>
                         <FormControl>
