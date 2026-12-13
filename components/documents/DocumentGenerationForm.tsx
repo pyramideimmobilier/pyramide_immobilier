@@ -506,7 +506,7 @@ export function DocumentGenerationForm({
 
                 <section aria-labelledby="doc-client" className="min-w-0 space-y-4 rounded-lg border p-4">
                   <h3 id="doc-client" className="flex items-center gap-2 text-sm font-semibold">
-                    <UserRound className="h-4 w-4" /> Client
+                    <UserRound className="h-4 w-4" /> {template.category === "keys" ? "Propriétaire" : "Client"}
                   </h3>
                   {clientFields.map(renderField)}
                 </section>
