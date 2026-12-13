@@ -150,7 +150,7 @@ export function DocumentGenerationForm({
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     })])));
   const defaultValues: FormValues = Object.fromEntries(
-    template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (typeof v.defaultValue === "string" ? v.defaultValue : "")]),
+    template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (v.todayDefault ? today.replace(/\//g, "-") : typeof v.defaultValue === "string" ? v.defaultValue : "")]),
   );
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues });
 
@@ -421,6 +421,9 @@ export function DocumentGenerationForm({
                     onChange={(event) => { const digits = event.target.value.replace(/\D/g, "").slice(0, 13); field.onChange(digits ? formatAmount(Number(digits)) : ""); }} />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">DA</span>
                 </div>
+              ) : variable.format === "count" ? (
+                <Input {...field} value={field.value || ""} placeholder="Nombre" inputMode="numeric" autoComplete="off" maxLength={3}
+                  onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 3))} />
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />

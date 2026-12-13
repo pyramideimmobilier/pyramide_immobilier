@@ -4,7 +4,7 @@ import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
 // Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
 // Prices are typed in DA; the form shows the same amount in centimes below the field.
-const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate" };
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate", propertyKeysDate: "freedate", propertyKeysCount: "count" };
 // Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
 const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
 export const SIGN_PLACE = "Oran";
@@ -147,6 +147,39 @@ const MODELS: DocumentTemplate[] = [
       field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true, hidden: true }),
     ],
   },
+  // Keys handed over to the client, or received from them: same frames as the mandates, the Pyramide logo.
+  ...(["remise", "reception"] as const).map((kind): DocumentTemplate => {
+    const remise = kind === "remise";
+    return {
+      id: remise ? "remise-cles" : "reception-cles", name: remise ? "Remise des clés" : "Réception des clés",
+      filename: remise ? "REMISE DES CLES.docx" : "RECEPTION DES CLES.docx",
+      description: remise ? "Remise des clés d’un bien au client" : "Réception des clés d’un bien remises par le client",
+      category: "keys", icon: "KeyRound", autoNumber: true,
+      variables: [
+        { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
+        { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature et sa localisation" },
+        field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
+        field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+        field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "........................................................"),
+        field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
+        field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
+        field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
+        field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
+        field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
+        field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
+        field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
+        field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
+        field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
+        field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
+        field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "....................................................."),
+        field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "....................................................."),
+        field("propertyKeysDate", "KEYS_DATE", remise ? "Date de remise des clés" : "Date de réception des clés", "......./......../.........", { todayDefault: true }),
+        field("propertyKeysCount", "KEYS_COUNT", remise ? "Nombre de clés remises" : "Nombre de clés reçues", "........"),
+        field("signPlace", "SIGN_PLACE", "Fait à", "..........................", { hidden: true }),
+        field("signDate", "SIGN_DATE", "Le (date)", ".................................", { autoDate: true, hidden: true }),
+      ],
+    };
+  }),
 ];
 
 // Left column: the property; right column: the client; below: the document itself (duration, place, date).
@@ -161,6 +194,8 @@ const PROPERTY_TITLES: Record<string, string> = {
   "mandat-mise-en-location": "Bien à louer",
   "mandat-recherche-location": "Bien recherché",
   "bon-visite": "Bien visité",
+  "remise-cles": "Bien concerné",
+  "reception-cles": "Bien concerné",
 };
 
 export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = MODELS.map((template) => ({

@@ -20,7 +20,10 @@ export interface TemplateVariable {
   hidden?: boolean;
   /** Typed with a mask and checked: a date JJ-MM-AAAA, or a national ID card number of 18 digits. */
   /** freedate: a date that may be in the future (the day a sold property is free of occupants). */
-  format?: "date" | "birthdate" | "freedate" | "cni" | "amount";
+  /** count: a whole number of at least 1 (the keys handed over). */
+  format?: "date" | "birthdate" | "freedate" | "cni" | "amount" | "count";
+  /** Today's date (JJ-MM-AAAA) as the starting value; it can be changed. */
+  todayDefault?: boolean;
 }
 
 export interface DocumentTemplate {
@@ -28,7 +31,7 @@ export interface DocumentTemplate {
   name: string;
   filename: string;
   description: string;
-  category: "attestation" | "contract" | "form" | "receipt" | "visit";
+  category: "attestation" | "contract" | "form" | "receipt" | "visit" | "keys";
   variables: TemplateVariable[];
   icon: string;
   /** Mandates get the next number of the agency's mandate register automatically. */
@@ -54,6 +57,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   form: "Formulaires",
   receipt: "Reçus",
   visit: "Visites",
+  keys: "Clés",
 };
 
 /** Today's date in Algeria, as printed in the documents (DD/MM/YYYY). */
@@ -97,6 +101,7 @@ export function maskDate(value: string, previous = ""): string {
 /** Error message for a value that does not match its field's format, or null when it is valid. */
 export function formatError(format: TemplateVariable["format"], value: string): string | null {
   const text = value.trim();
+  if (format === "count") return /^\d{1,3}$/.test(text) && Number(text) >= 1 ? null : "Indiquez un nombre de clés (1 ou plus).";
   if (format === "cni") return /^\d{18}$/.test(text) ? null : "Le N° de la carte d’identité doit contenir exactement 18 chiffres.";
   if (format === "date" || format === "birthdate" || format === "freedate") {
     const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(text);
