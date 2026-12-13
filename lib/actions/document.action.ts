@@ -9,7 +9,8 @@ import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
 import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
-import { Client, DocumentCounter, GeneratedDocument, Listing } from "@/models";
+import { Types } from "mongoose";
+import { Client, DocumentCounter, GeneratedDocument, Listing, Visit } from "@/models";
 import { canSeeDocumentRegister } from "@/constants/values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
@@ -19,6 +20,10 @@ interface GenerateDocumentParams {
   data: Record<string, DocumentDataValue>;
   clientId?: string;
   listingId?: string;
+  /** Bon de visite prepared for a visit of the planning: its date is the visit's date. */
+  visitId?: string;
+  /** Bon de visite: every property visited (the first one is listingId). */
+  listingIds?: string[];
 }
 
 export interface GenerateDocumentResult {
@@ -331,10 +336,14 @@ export async function generateDocument(
     // 6. Prepare data for docxtemplater (convert placeholders to simple keys)
     const templateData: Record<string, string> = {};
     const today = todayForDocuments();
+    // A bon de visite prepared from a planned visit carries the date of that visit (read from the planning, not the form).
+    const visit = template.id === "bon-visite" && params.visitId && Types.ObjectId.isValid(params.visitId)
+      ? await Visit.findById(params.visitId).select("scheduledAt").lean<{ scheduledAt?: Date }>() : null;
+    const visitDay = visit?.scheduledAt ? todayForDocuments(visit.scheduledAt) : undefined;
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
       // Every document is signed in Oran.
-      const rawValue = variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
+      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
@@ -351,6 +360,13 @@ export async function generateDocument(
       templateData[key] = formattedValue;
     }
     if (number) templateData.MANDATE_NUMBER = number;
+    // Bon de visite: rows 2 to 4 of the table repeat the date and the visitor for each extra property.
+    for (const n of [2, 3, 4]) {
+      if (!(`VISIT_DESIGNATION_${n}` in templateData)) continue;
+      const used = Boolean(templateData[`VISIT_DESIGNATION_${n}`]?.trim());
+      templateData[`VISIT_DATE_${n}`] = used ? templateData.VISIT_DATE ?? "" : "";
+      templateData[`VISIT_VISITOR_${n}`] = used ? templateData.VISIT_VISITOR ?? "" : "";
+    }
 
     // 7. Process template with docxtemplater
     const zip = new PizZip(templateContent);
@@ -385,10 +401,14 @@ export async function generateDocument(
     });
 
     // 9. Keep a trace of the document, with the file, then return it.
-    const [client, listing] = await Promise.all([
+    const listingIds = [...new Set([params.listingId, ...(params.listingIds ?? [])].filter((id): id is string => Boolean(id) && Types.ObjectId.isValid(id!)))].slice(0, 4);
+    const [client, visited] = await Promise.all([
       params.clientId ? Client.findById(params.clientId).select("firstName lastName referenceCode").lean<{ firstName?: string; lastName?: string; referenceCode?: string }>() : null,
-      params.listingId ? Listing.findById(params.listingId).select("title referenceCode").lean<{ title?: string; referenceCode?: string }>() : null,
+      listingIds.length ? Listing.find({ _id: { $in: listingIds } }).select("title referenceCode").lean<Array<{ _id: unknown; title?: string; referenceCode?: string }>>() : [],
     ]);
+    // The register keeps every property, in the order they were chosen.
+    const ordered = listingIds.map((id) => visited.find((item) => String(item._id) === id)).filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const listing = ordered[0];
     const values = Object.fromEntries(Object.entries(templateData).filter(([key, value]) => value && !template.variables.some((v) => v.placeholder === `{{${key}}}` && v.blank === value)));
     const record = await GeneratedDocument.create({
       number,
@@ -398,8 +418,9 @@ export async function generateDocument(
       file: Buffer.from(buffer),
       client: client ? params.clientId : undefined,
       clientName: client ? [client.lastName, client.firstName].filter(Boolean).join(" ") || client.referenceCode : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
-      listing: listing ? params.listingId : undefined,
-      listingLabel: listing ? [listing.referenceCode, listing.title].filter(Boolean).join(" · ") : undefined,
+      listing: listing ? String(listing._id) : undefined,
+      listings: ordered.map((item) => String(item._id)),
+      listingLabel: ordered.length ? ordered.map((item) => [item.referenceCode, item.title].filter(Boolean).join(" · ")).join(" ; ") : undefined,
       createdBy: user.data._id,
       createdByName: [user.data.firstname, user.data.lastname].filter(Boolean).join(" ") || user.data.email,
       values,
@@ -527,7 +548,7 @@ function blackenPlaceholders(xml: string): string {
   // Innermost runs only (a run holding a drawing contains other runs).
   return xml.replace(/<w:r(?:\s[^>]*)?>(?:(?!<w:r[\s>]|<\/w:r>)[\s\S])*<\/w:r>/g, (run) => {
     const text = /^([\s\S]*?)<w:t(\s[^>]*)?>([^<]*)<\/w:t>([\s\S]*)$/.exec(run);
-    if (!text || !/\{\{[A-Z_]+\}\}/.test(text[3])) return run;
+    if (!text || !/\{\{[A-Z0-9_]+\}\}/.test(text[3])) return run;
     const [, before, , content, after] = text;
     const open = /^<w:r(?:\s[^>]*)?>/.exec(before)![0];
     const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(before)?.[0] ?? "";
@@ -540,9 +561,9 @@ function blackenPlaceholders(xml: string): string {
     // Anything else in the run (a tab, a break) stays before the first piece or after the last one.
     const lead = before.slice(open.length).replace(rPr, "");
     const tail = after.replace(/<\/w:r>$/, "");
-    const pieces = content.split(/(\{\{[A-Z_]+\}\})/).filter(Boolean);
+    const pieces = content.split(/(\{\{[A-Z0-9_]+\}\})/).filter(Boolean);
     return pieces.map((piece, index) => {
-      const look = /^\{\{[A-Z_]+\}\}$/.test(piece) ? black : rPr;
+      const look = /^\{\{[A-Z0-9_]+\}\}$/.test(piece) ? black : rPr;
       return `${open}${look}${index === 0 ? lead : ""}<w:t xml:space="preserve">${piece}</w:t>${index === pieces.length - 1 ? tail : ""}</w:r>`;
     }).join("");
   });

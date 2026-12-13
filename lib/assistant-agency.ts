@@ -18,7 +18,7 @@ import { answerDocumentQuestion, isDocumentQuestion } from "@/lib/assistant-docu
 import { dailyAssistantPlan } from "@/lib/assistant-briefing";
 import { pipelineInput, parsePipelineDetails, pipelineInstructions, runPipelineAction, type PipelineContext } from "@/lib/assistant-pipeline";
 import { canUseAssistantOperations } from "@/constants/values";
-import { createFromAssistant, creationIntents, creationInstructions, type CreationDraft } from "@/lib/assistant-creation";
+import { clientTypeFrom, createFromAssistant, creationIntents, creationInstructions, leadSourceFrom, shortDraftAnswer, type CreationDraft } from "@/lib/assistant-creation";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { VISIT_SLOT_MS } from "@/lib/visit-slot";
 import { z } from "zod";
@@ -30,7 +30,7 @@ import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assi
 
 import { prepareVisitProposals, proposalInput } from "@/lib/assistant-proposals";
 
-import { cancelAssistantVisit, confirmAssistantVisit, rescheduleAssistantVisit, reassignAssistantVisit, rescheduleVisitInput, type VisitContext } from "@/lib/assistant-visit-confirmation";
+import { bonDeVisiteHref, cancelAssistantVisit, confirmAssistantVisit, rescheduleAssistantVisit, reassignAssistantVisit, rescheduleVisitInput, VISIT_CANCEL_PROMPT, VISIT_CONFIRM_PROMPT, type VisitContext } from "@/lib/assistant-visit-confirmation";
 
 const datasets = ["direct_message", "remember_note", "recall_notes", "personal_reminder", "sales_history", "client_message", "archive_requests", "approve_archive", "reject_archive", "pending_listings", "validate_listing", "reject_listing", "archive_client", "archive_listing", "clients", "hot", "unfollowed", "revenue", "listings", "visits", "followups", "negotiations", "employees", "activity", "tasks", "analytics", "property_match", "visit_proposal", "confirm_visit", "cancel_visit", "reschedule_visit", "reassign_visit", "visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal", "daily_briefing", "dashboard", ...creationIntents, "discard_creation", "restricted", "unsupported"] as const;
 const statuses = ["HOT", "WARM", "COLD", "ARCHIVED", "BUYER", "SELLER", "RENTER",
@@ -302,16 +302,75 @@ function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; 
   };
 }
 
+/**
+ * Answers given from the visit card (or typed short): a client type or lead source for a new client,
+ * "Aujourd'hui" / "Demain" / "Date : JJ-MM-AAAA", "Heure : HH:MM", "Bien : V-…", Confirmer, Annuler.
+ * They continue the pending visit directly, without the model. Undefined when the message is something else.
+ */
+async function answerVisitCard(question: string, access: AssistantScope, visit: VisitContext) {
+  const text = question.trim();
+  const plain = text.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "'");
+  if (text.length > 40) return undefined;
+  if (plain === plainOf(VISIT_CANCEL_PROMPT)) return { answer: "Visite abandonnée.", visitContext: { pending: false } satisfies VisitContext, interpretation: "ai" as const };
+  const next: VisitContext = { ...visit, newClient: visit.newClient ? { ...visit.newClient } : undefined };
+  let changed = plain === plainOf(VISIT_CONFIRM_PROMPT);
+  const today = formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd");
+  if (/^aujourd'?hui$|^today$/.test(plain)) { next.date = today; changed = true; }
+  else if (/^demain$|^tomorrow$/.test(plain)) { next.date = formatInTimeZone(new Date(Date.now() + 86_400_000), timeZone, "yyyy-MM-dd"); changed = true; }
+  const day = /^(?:date\s*:?\s*)?(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(plain);
+  if (day) { next.date = `${day[3]}-${day[2].padStart(2, "0")}-${day[1].padStart(2, "0")}`; changed = true; }
+  const hour = /^(?:heure\s*:?\s*)?(?:a\s+)?(\d{1,2})\s*(?:h|:)\s*(\d{2})?$/.exec(plain);
+  if (hour && Number(hour[1]) < 24) { next.time = `${hour[1].padStart(2, "0")}:${hour[2] ?? "00"}`; changed = true; }
+  const property = /^bien\s*:?\s*(.+)$/.exec(text);
+  if (property) { next.requestedListing = property[1].trim(); next.listingId = undefined; changed = true; }
+  if (next.newClient && !day && !hour && !property) {
+    const type = clientTypeFrom(text);
+    const source = leadSourceFrom(text);
+    if (type && !next.newClient.type) { next.newClient.type = type; changed = true; }
+    else if (source && !next.newClient.leadSource) { next.newClient.leadSource = source; changed = true; }
+  }
+  if (!changed) return undefined;
+  return {
+    ...await confirmAssistantVisit(access, undefined, { date: next.date, time: next.time, listing: property ? next.requestedListing : undefined }, next, "fr", undefined, false, text),
+    interpretation: "ai" as const,
+  };
+}
+const plainOf = (value: string) => value.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "'");
+
+const startsNewRecord = (question: string) =>
+  /\b(?:nouveau|nouvelle|new|ajoute[rz]?|cr[ée]e[rz]?|enregistre[rz]?|add|create)\b[^.?!]{0,30}\b(?:client|bien|r[ée]sidence|property|listing)/iu.test(question);
+
 export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
+  // "Oui" to "Voulez-vous que je prépare le bon de visite ?" after a visit was booked: give the link again.
+  if (visit?.visitId && visit.clientId && visit.listingId && lastAssistantAnswer?.includes("bon de visite")
+    && /^\s*(oui|ok|okay|yes|wah|ouais|d['’]accord|vas[- ]y|prepare[- ]le|prépare[- ]le|oui,? .*)\s*[.!]*\s*$/i.test(question)) {
+    return {
+      answer: "Voici le bon de visite prêt à compléter : vérifiez les champs obligatoires puis générez le document.",
+      records: [{ label: "Préparer le bon de visite", href: await bonDeVisiteHref(visit.clientId, visit.listingId, visit.visitId) }],
+      visitContext: visit,
+      conversationTitle: "Documents",
+      interpretation: "ai" as const,
+    };
+  }
   // Mandates, bons de visite and the register are answered by their own module (no pending creation draft).
   if (!draft && isDocumentQuestion(question)) {
     const documents = await answerDocumentQuestion(question, history, access);
     if (documents) return { ...documents, conversationTitle: "Documents" };
   }
+  // Answers from the visit card (date, heure, type, source, Confirmer…) continue the pending visit directly.
+  if (visit?.pending && !visit.visitId && canUseAssistantOperations(access.role)) {
+    const fromCard = await answerVisitCard(question, access, visit);
+    if (fromCard) return { ...fromCard, conversationTitle: titleForAssistantIntent("confirm_visit") };
+  }
+  // "Acheteur", "appel"… answering the pending new client: continue that draft directly, without the model.
+  if (draft && shortDraftAnswer(draft, question)) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
+    return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
+  }
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
   const explicitClientPhone = explicitPhoneIn(question);
-  if (explicitClientPhone && ["clients", "hot", "unfollowed", "property_match", "visit_proposal", "client_message"].includes(plan.intent)) plan.client = explicitClientPhone;
+  if (explicitClientPhone && ["clients", "hot", "unfollowed", "property_match", "visit_proposal", "client_message", "confirm_visit"].includes(plan.intent)) plan.client = explicitClientPhone;
   if (plan.intent === "direct_message") return { ...await draftDirectMessage(access, question, plan.language), conversationTitle: "Message personnel", interpretation: "ai" };
   if (plan.intent === "remember_note" || plan.intent === "recall_notes") return { ...await personalMemory(access, plan.intent, plan.personal?.text, question, lastAssistantAnswer, plan.language), conversationTitle: "Notes personnelles", interpretation: "ai" };
   if (plan.intent === "personal_reminder") {
@@ -385,7 +444,8 @@ async function executeAgencyQuestion(plan: z.infer<typeof agencyPlanSchema>, que
   }
   if (plan.intent === "create_client" || plan.intent === "create_listing" || plan.intent === "create_residence") {
     return {
-      ...await createFromAssistant(access, plan.intent, plan.creation ?? {}, plan.continueCreation ? draft : undefined, plan.language, question),
+      // The pending draft is kept unless the message clearly starts another record ("nouveau client …").
+      ...await createFromAssistant(access, plan.intent, plan.creation ?? {}, plan.continueCreation || (draft?.intent === plan.intent && !startsNewRecord(question)) ? draft : undefined, plan.language, question),
       interpretation: "ai",
     };
   }

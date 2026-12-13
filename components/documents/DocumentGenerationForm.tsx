@@ -24,7 +24,8 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Building2, Download, FileText, Loader2, Printer, UserRound } from "lucide-react";
+import { DateInput } from "@/components/documents/DateInput";
+import { Building2, Download, FileText, Loader2, Plus, Printer, UserRound, X } from "lucide-react";
 import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
 import { DocumentTemplate, TemplateVariable, formatError, todayForDocuments } from "@/lib/documents/template-config";
 import {
@@ -38,7 +39,6 @@ import {
   ListingOption,
 } from "@/lib/actions/document.action";
 import { Combobox } from "@/components/ui/combobox";
-import { DateSegmentsInput } from "@/components/documents/DateSegmentsInput";
 
 type FormValues = Record<string, string>;
 
@@ -50,6 +50,8 @@ interface DocumentGenerationFormProps {
   /** Client and property chosen in advance (link prepared by the AI assistant). */
   initialClientId?: string;
   initialListingId?: string;
+  /** Planned visit the bon de visite is prepared for (its date is used on the document). */
+  visitId?: string;
 }
 
 const CLIENT_QUALITY: Record<string, string> = {
@@ -97,6 +99,7 @@ export function DocumentGenerationForm({
   prefillData = {},
   initialClientId,
   initialListingId,
+  visitId,
 }: DocumentGenerationFormProps) {
   const [isPending, startTransition] = useTransition();
   const [generatedDoc, setGeneratedDoc] = useState<GenerateDocumentResult | null>(null);
@@ -138,7 +141,7 @@ export function DocumentGenerationForm({
 
   // The dialog can be reused for another model: start from that model's own fields each time it opens.
   useEffect(() => {
-    if (open) form.reset(defaultValues);
+    if (open) { form.reset(defaultValues); setExtraListings([]); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, template.id]);
 
@@ -187,6 +190,33 @@ export function DocumentGenerationForm({
     }
   };
 
+  // Bon de visite: one visit can cover up to 4 properties (rows of the table). Rows 2 to 4 are added on demand;
+  // each keeps the property chosen for it ("" when its designation is typed by hand).
+  const isVisit = template.id === "bon-visite";
+  const [extraListings, setExtraListings] = useState<string[]>([]);
+  const extraKey = (index: number) => `propertyDesignationVisit${index + 2}`;
+
+  const designationOf = async (listingId: string) => {
+    const listing = listings.find((l) => l.value === listingId);
+    if (!listing?.referenceCode) return undefined;
+    const result = await fetchListingByReferenceCode(listing.referenceCode);
+    if (!result.success || !result.data) return undefined;
+    const l = result.data;
+    return [l.title, l.features?.area ? `${l.features.area} m²` : "", typeof l.features?.etage === "number" ? `étage ${l.features.etage}` : ""].filter(Boolean).join(" · ");
+  };
+  const selectExtra = async (index: number, listingId: string) => {
+    setExtraListings((rows) => rows.map((id, i) => (i === index ? listingId : id)));
+    const designation = await designationOf(listingId);
+    if (designation) form.setValue(extraKey(index), designation, { shouldDirty: true, shouldValidate: true });
+  };
+  const removeExtra = (index: number) => {
+    const values = extraListings.map((_, i) => form.getValues(extraKey(i)) ?? "");
+    values.splice(index, 1);
+    [0, 1, 2].forEach((i) => form.setValue(extraKey(i), values[i] ?? ""));
+    form.clearErrors([0, 1, 2].map(extraKey));
+    setExtraListings((rows) => rows.filter((_, i) => i !== index));
+  };
+
   const handleListingSelect = async (listingId: string) => {
     setSelectedListingId(listingId);
     const listing = listings.find((l) => l.value === listingId);
@@ -222,18 +252,35 @@ export function DocumentGenerationForm({
   useEffect(() => {
     if (!open || presetDone.current || isLoadingData) return;
     const client = initialClientId && clients.find((c) => c.value === initialClientId);
-    const listing = initialListingId && listings.find((l) => l.value === initialListingId);
-    if ((initialClientId && !client) || (initialListingId && !listing)) return;
+    // Several properties (bon de visite of a visit covering several of them) come as "id1,id2,…".
+    const [firstId, ...otherIds] = (initialListingId ?? "").split(",").filter(Boolean);
+    const listing = firstId && listings.find((l) => l.value === firstId);
+    if ((initialClientId && !client) || (firstId && !listing)) return;
     presetDone.current = true;
     void (async () => {
       // Property first: for a sale or rental mandate it may fill its owner, which the chosen client then replaces.
       if (listing) await handleListingSelect(listing.value);
       if (client) await handleClientSelect(client.value);
+      if (isVisit) {
+        const others = otherIds.filter((id) => listings.some((l) => l.value === id)).slice(0, 3);
+        setExtraListings(others);
+        for (const [index, id] of others.entries()) {
+          const designation = await designationOf(id);
+          if (designation) form.setValue(extraKey(index), designation);
+        }
+      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, isLoadingData, clients, listings, initialClientId, initialListingId]);
 
   const onSubmit = (data: FormValues) => {
+    // Every property row added to the bon de visite needs its designation.
+    const emptyRows = extraListings.map((_, index) => extraKey(index)).filter((key) => !data[key]?.trim());
+    if (emptyRows.length) {
+      emptyRows.forEach((key) => form.setError(key, { message: "Ce champ est obligatoire." }));
+      toast.error("Formulaire incomplet", { description: "Remplissez les champs indiqués en rouge." });
+      return;
+    }
     startTransition(async () => {
       try {
         const result = await generateDocument({
@@ -241,6 +288,8 @@ export function DocumentGenerationForm({
           data,
           clientId: selectedClientId || undefined,
           listingId: selectedListingId || undefined,
+          listingIds: isVisit ? [selectedListingId, ...extraListings].filter(Boolean) : undefined,
+          visitId,
         });
         if (!result.success || !result.data) {
           toast.error("Erreur", { description: result.error?.message || "Échec de la génération" });
@@ -324,13 +373,7 @@ export function DocumentGenerationForm({
         <FormItem key={variable.key}>
           <FormLabel>Choisir un bien (facultatif)</FormLabel>
           <Combobox
-            options={listings.filter((listing) => !LISTING_STATUSES[template.id] || LISTING_STATUSES[template.id].includes(listing.status ?? "")).map((listing) => ({
-              value: listing.value,
-              label: listing.label,
-              searchableText: [listing.referenceCode, listing.address, listing.district, listing.city].filter(Boolean).join(" "),
-              phones: listing.ownerPhone ? [listing.ownerPhone] : [],
-              metadata: [listing.referenceCode, listing.district || listing.address].filter(Boolean).join(" • "),
-            }))}
+            options={listingOptions}
             matches={pickerMatches}
             value={selectedListingId}
             onSelect={(id) => void handleListingSelect(id)}
@@ -348,14 +391,14 @@ export function DocumentGenerationForm({
         key={variable.key}
         control={form.control}
         name={variable.key}
-        render={({ field, fieldState }) => (
+        render={({ field }) => (
           <FormItem>
             <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
             <FormControl>
-              {variable.format === "date" ? (
-                // Three boxes JJ - MM - AAAA; the value stays "JJ-MM-AAAA".
-                <DateSegmentsInput value={field.value || ""} onChange={field.onChange} onBlur={field.onBlur}
-                  invalid={Boolean(fieldState.error)} label={variable.label} />
+              {variable.format === "date" || variable.format === "birthdate" ? (
+                // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
+                // What is still to type shows in light grey right after the digits, so the dashes are always there.
+                <DateInput value={field.value || ""} onChange={field.onChange} onBlur={field.onBlur} inputRef={field.ref} />
               ) : variable.format === "cni" ? (
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
@@ -370,6 +413,14 @@ export function DocumentGenerationForm({
       />
     );
   };
+
+  const listingOptions = listings.filter((listing) => !LISTING_STATUSES[template.id] || LISTING_STATUSES[template.id].includes(listing.status ?? "")).map((listing) => ({
+    value: listing.value,
+    label: listing.label,
+    searchableText: [listing.referenceCode, listing.address, listing.district, listing.city].filter(Boolean).join(" "),
+    phones: listing.ownerPhone ? [listing.ownerPhone] : [],
+    metadata: [listing.referenceCode, listing.district || listing.address].filter(Boolean).join(" • "),
+  }));
 
   const fieldsOf = (section: TemplateVariable["section"]) => template.variables.filter((v) => v.section === section);
   const propertyFields = fieldsOf("property");
@@ -400,6 +451,31 @@ export function DocumentGenerationForm({
                     <Building2 className="h-4 w-4" /> {template.propertyTitle || "Bien"}
                   </h3>
                   {propertyFields.map(renderField)}
+                  {isVisit && extraListings.map((listingId, index) => (
+                    <div key={index} className="space-y-3 rounded-md border border-dashed p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold">Bien n° {index + 2}</span>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => removeExtra(index)}>
+                          <X className="mr-1 h-4 w-4" />Retirer
+                        </Button>
+                      </div>
+                      <Combobox options={listingOptions} matches={pickerMatches} value={listingId} onSelect={(id) => void selectExtra(index, id)}
+                        placeholder="Rechercher par référence, titre ou téléphone..." searchPlaceholder="Référence, titre, quartier, tél. du propriétaire..."
+                        emptyText="Aucun bien trouvé" className="min-w-0" />
+                      <FormField control={form.control} name={extraKey(index)} render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Désignation du bien visité <span aria-hidden className="text-destructive">*</span></FormLabel>
+                          <FormControl><Input {...field} value={field.value || ""} placeholder="Désignation du bien visité" /></FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    </div>
+                  ))}
+                  {isVisit && extraListings.length < 3 && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => setExtraListings((rows) => [...rows, ""])}>
+                      <Plus className="mr-1 h-4 w-4" />Ajouter un bien visité ({extraListings.length + 1}/4)
+                    </Button>
+                  )}
                 </section>
 
                 <section aria-labelledby="doc-client" className="min-w-0 space-y-4 rounded-lg border p-4">

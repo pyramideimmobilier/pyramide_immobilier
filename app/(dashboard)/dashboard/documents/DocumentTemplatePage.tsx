@@ -81,7 +81,8 @@ export default function DocumentTemplatesPage({ canSeeRegister }: { canSeeRegist
       {selectedTemplate && (
         <DocumentGenerationForm key={selectedTemplate.id} template={selectedTemplate} open={dialogOpen} onOpenChange={setDialogOpen}
           initialClientId={selectedTemplate.id === searchParams.get("modele") ? preset.clientId : undefined}
-          initialListingId={selectedTemplate.id === searchParams.get("modele") ? preset.listingId : undefined} />
+          initialListingId={selectedTemplate.id === searchParams.get("modele") ? preset.listingId : undefined}
+          visitId={selectedTemplate.id === searchParams.get("modele") ? searchParams.get("visite") ?? undefined : undefined} />
       )}
     </div>
   );
