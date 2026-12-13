@@ -91,7 +91,7 @@ const pickerMatches = (option: PickerOption, query: string) => {
 
 const formatAmount = (amount: number, currency = "DZD") =>
   `${new Intl.NumberFormat("fr-DZ").format(amount)} ${currency === "DZD" ? "DA" : currency}`;
-// "22 000 000 DA" → "2 milliards 200 millions de centimes", the way agents say prices.
+// "22 000 000 DA" → "2 milliards 200 millions" (in centimes), the way agents say prices.
 const inCentimes = (value?: string) => {
   if (!value || !/^[\d\s\u00a0\u202f.]+(DA)?$/.test(value.trim())) return "";
   const centimes = Number(value.replace(/\D/g, "")) * 100;
@@ -104,7 +104,7 @@ const inCentimes = (value?: string) => {
     millions ? `${millions} million${millions > 1 ? "s" : ""}` : "",
     rest ? new Intl.NumberFormat("fr-DZ").format(rest) : "",
   ].filter(Boolean);
-  return `${parts.join(" ")} ${rest ? "centimes" : "de centimes"}`;
+  return parts.join(" ");
 };
 
 export function DocumentGenerationForm({
