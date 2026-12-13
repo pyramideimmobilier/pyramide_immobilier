@@ -85,6 +85,8 @@ interface ListingTableProps {
   currentUserId?: string;
   publicationReviewMode?: boolean;
   canArchiveDirectly?: boolean;
+  /** Agents and the gérant may validate properties. */
+  canValidate?: boolean;
 }
 
 type ValidationState = "validé" | "approuvé" | "neutre" | "archivé";
@@ -159,6 +161,7 @@ export function ListingTable({
   currentUserId,
   publicationReviewMode = false,
   canArchiveDirectly = false,
+  canValidate = false,
 }: ListingTableProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -444,6 +447,7 @@ export function ListingTable({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {canValidate && (<>
           <DropdownMenuItem
             disabled={vState === "validé"}
             onClick={() => handleValidate(listing._id)}
@@ -462,6 +466,7 @@ export function ListingTable({
           >
             Mettre en Neutre
           </DropdownMenuItem>
+          </>)}
           <DropdownMenuItem
             disabled={vState === "archivé" || listing.hasPendingArchiveRequest}
             className="text-destructive focus:text-destructive"
@@ -718,6 +723,7 @@ export function ListingTable({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
+                          {canValidate && (<>
                           <DropdownMenuItem
                             disabled={vState === "validé"}
                             onClick={() => handleValidate(listing._id)}
@@ -747,6 +753,7 @@ export function ListingTable({
                             </Badge>
                             Mettre en Neutre
                           </DropdownMenuItem>
+                          </>)}
                           {listing.hasPendingArchiveRequest && (
                             <DropdownMenuItem
                               disabled={!listing.canCancelPendingArchiveRequest}

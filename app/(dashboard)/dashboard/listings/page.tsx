@@ -10,7 +10,7 @@ import ListingFilterDashboard from "@/components/ListingFilterDashboard";
 import { PaginationControls } from "@/components/PaginationControls";
 import ROUTES from "@/constants/routes";
 import { fetchListingAssignees } from "@/lib/actions/users.action";
-import { canManageListingPublication } from "@/constants/values";
+import { canManageListingPublication, canValidateListings } from "@/constants/values";
 import { CircleAlert } from "lucide-react";
 
 const LISTINGS_PER_PAGE = 15;
@@ -51,6 +51,7 @@ type ListingsContentProps = ListingsSectionProps & {
   canRequestPublication?: boolean;
   currentUserId?: string;
   canArchiveDirectly?: boolean;
+  canValidate?: boolean;
 };
 
 async function ListingsContent({
@@ -62,6 +63,7 @@ async function ListingsContent({
   canRequestPublication = false,
   currentUserId,
   canArchiveDirectly = false,
+  canValidate = false,
 }: ListingsContentProps) {
   const params = await searchParams;
   const page = params?.page ? Math.max(1, Number(params.page)) : 1;
@@ -162,6 +164,7 @@ async function ListingsContent({
         currentUserId={currentUserId}
         publicationReviewMode={isPublishingView}
         canArchiveDirectly={canArchiveDirectly}
+        canValidate={canValidate}
       />
       <PaginationControls currentPage={page} totalPages={totalPages} />
     </>
@@ -290,6 +293,7 @@ export default async function ListingsPage({
           canRequestPublication={canRequestPublication}
           currentUserId={user.data?._id?.toString()}
           canArchiveDirectly={user.data?.role === "ADMIN"}
+          canValidate={canValidateListings(user.data?.role)}
         />
       </Suspense>
     </section>

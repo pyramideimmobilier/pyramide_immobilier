@@ -33,6 +33,7 @@ import {
   canUseAssistantOperations,
   hasFullAccess,
   isElevatedRole,
+  canValidateListings,
 } from "@/constants/values";
 import ROUTES from "@/constants/routes";
 import { clientPrefix } from "../utils";
@@ -1130,6 +1131,12 @@ export async function updateListing(
   }
 }
 
+// Valider / Approuver / Neutre / Désarchiver: every signed-in user, on every property.
+async function validationDenied(user: { role: string }): Promise<ErrorResponse | null> {
+  if (canValidateListings(user.role)) return null;
+  return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 } as ErrorResponse;
+}
+
 export async function toggleListingValidation(
   listingId: string,
   currentValidated: boolean
@@ -1152,9 +1159,8 @@ export async function toggleListingValidation(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data);
+    if (denied) return denied;
 
     await dbConnect();
 
@@ -1237,9 +1243,8 @@ export async function approveListingWithoutReference(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data);
+    if (denied) return denied;
 
     await dbConnect();
 
@@ -1301,9 +1306,8 @@ export async function setListingNeutre(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data);
+    if (denied) return denied;
 
     await dbConnect();
 
@@ -1350,9 +1354,8 @@ export async function unarchiveListing(
       };
     }
 
-    if (!isElevatedRole(user.data.role)) {
-      return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 };
-    }
+    const denied = await validationDenied(user.data);
+    if (denied) return denied;
 
     await dbConnect();
 
