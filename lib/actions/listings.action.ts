@@ -1131,7 +1131,7 @@ export async function updateListing(
   }
 }
 
-// Valider / Approuver / Neutre / Désarchiver: the agents and the gérant (and admin, developer), on every property.
+// Valider / Approuver / Neutre / Désarchiver: every signed-in user, on every property.
 async function validationDenied(user: { role: string }): Promise<ErrorResponse | null> {
   if (canValidateListings(user.role)) return null;
   return { success: false, error: { message: "Accès refusé : validation réservée au gérant" }, status: 403 } as ErrorResponse;
