@@ -6,6 +6,8 @@ import { ArrowUp, Bell, ChevronRight, CalendarDays, Download, FileText, Flame, H
 import { toast } from "sonner";
 import { canUseAssistantOperations, isElevatedRole, ROLE_LABELS } from "@/constants/values";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { maskDate } from "@/lib/documents/template-config";
 import { useAssistant, type Reply, type ResultRow } from "./AssistantContext";
 import { AssistantClientResult } from "./AssistantClientResult";
 import { AssistantVisitMessage } from "./AssistantVisitMessage";
@@ -303,24 +305,41 @@ function ListingCard({ record, onSend, disabled }: { record: ResultRow; onSend?:
   );
 }
 
-/** A missing free field of the creation card (phone, name…): typed here and sent like a chat answer. */
-function CreationCardInput({ field, onAnswer, disabled, hideLabel }: { field: NonNullable<NonNullable<Reply["creationCard"]>["missing"]>[number]; onAnswer: (prompt: string) => unknown; disabled?: boolean; hideLabel?: boolean }) {
-  const [value, setValue] = useState("");
-  const send = () => { if (value.trim()) void onAnswer(`${field.prefix ?? field.label} : ${value.trim()}`); };
-  return (
-    <form className="space-y-1.5" onSubmit={(event) => { event.preventDefault(); send(); }}>
-      <label htmlFor={`creation-${field.key}`} className={hideLabel ? "sr-only" : "text-xs text-muted-foreground"}>{field.label}</label>
-      <div className="flex gap-2">
-        <input id={`creation-${field.key}`} value={value} onChange={(event) => setValue(event.target.value)} disabled={disabled}
-          placeholder={field.placeholder} inputMode={/phone/i.test(field.key) ? "tel" : field.key === "date" || field.key === "time" ? "numeric" : undefined} autoComplete="off"
-          className="h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
-        <Button type="submit" size="sm" disabled={disabled || !value.trim()}>OK</Button>
-      </div>
-    </form>
-  );
-}
+const chipClass = "rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50";
+type CardField = NonNullable<NonNullable<Reply["creationCard"]>["missing"]>[number];
 
+/** Typed digits only; the dashes of JJ-MM-AAAA or the colon of HH:MM are added on the fly. */
+const maskField = (key: string, value: string, previous: string) => {
+  if (key === "date") return maskDate(value, previous);
+  if (key === "time") {
+    const digits = value.replace(/\D/g, "").slice(0, 4);
+    return digits.length > 2 || (digits.length === 2 && value.length > previous.length) ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+  }
+  return value;
+};
+
+/**
+ * The card of a record being created (client, property, visit): what is already known, then every
+ * missing field at once in one form (buttons for a fixed list, an input otherwise) and one Valider.
+ * Valider sends the answers as one message, "Libellé : valeur" per line; typing in the chat still works.
+ */
 function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["creationCard"]>; onAnswer: (prompt: string) => unknown; disabled?: boolean }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, boolean>>({});
+  const missing = card.missing ?? [];
+  const set = (field: CardField, value: string) => {
+    // A button's value ("Demain") is kept as is; only typed text is masked.
+    const chosen = field.choices?.some((choice) => choice.prompt === value);
+    setValues((current) => ({ ...current, [field.key]: chosen ? value : maskField(field.key, value, current[field.key] ?? "") }));
+    setErrors((current) => ({ ...current, [field.key]: false }));
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const empty = missing.filter((field) => field.required && !values[field.key]?.trim());
+    if (empty.length) { setErrors(Object.fromEntries(empty.map((field) => [field.key, true]))); return; }
+    const answer = missing.filter((field) => values[field.key]?.trim()).map((field) => `${field.prefix ?? field.label} : ${values[field.key].trim()}`).join("\n");
+    if (answer) void onAnswer(answer);
+  };
   return (
     <div className="mt-3 space-y-3 rounded-xl border bg-card p-3 text-card-foreground">
       <p className="flex items-center gap-2 font-semibold">
@@ -337,42 +356,53 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
           ))}
         </dl>
       )}
+      {/* Older cards: the client type as buttons that answer right away. */}
       {!!card.choices.length && (
         <div className="space-y-1.5">
           <p className="text-xs text-muted-foreground">Type de client</p>
           <div className="flex flex-wrap gap-2">
             {card.choices.map((choice) => (
-              <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)}
-                className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
-                {choice.label}
-              </button>
+              <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)} className={chipClass}>{choice.label}</button>
             ))}
           </div>
         </div>
       )}
-      {card.missing?.map((field) => (
-        <div key={field.key} className="space-y-1.5">
-          {field.choices && (
-            <>
-              <p className="text-xs text-muted-foreground">{field.label}</p>
-              <div className="flex flex-wrap gap-2">
-                {field.choices.map((choice) => (
-                  <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)}
-                    className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
-                    {choice.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {/* A field with buttons can also take a typed value (a date besides Aujourd'hui / Demain). */}
-          {(!field.choices || field.placeholder) && <CreationCardInput field={field} disabled={disabled} onAnswer={onAnswer} hideLabel={Boolean(field.choices)} />}
+      <form noValidate onSubmit={submit} className="space-y-3">
+        {missing.map((field) => {
+          const value = values[field.key] ?? "";
+          return (
+            <div key={field.key} className="space-y-1.5">
+              <label htmlFor={`creation-${field.key}`} className="text-xs text-muted-foreground">
+                {field.label}{field.required && <span aria-hidden className="text-destructive"> *</span>}
+              </label>
+              {field.choices && (
+                <div className="flex flex-wrap gap-2" role="group" aria-label={field.label}>
+                  {field.choices.map((choice) => (
+                    <button key={choice.label} type="button" disabled={disabled} aria-pressed={value === choice.prompt}
+                      onClick={() => set(field, value === choice.prompt ? "" : choice.prompt)}
+                      className={cn(chipClass, value === choice.prompt && "border-primary bg-primary text-primary-foreground")}>
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {(!field.choices || field.placeholder) && (
+                <input id={`creation-${field.key}`} value={field.choices?.some((choice) => choice.prompt === value) ? "" : value}
+                  onChange={(event) => set(field, event.target.value)} disabled={disabled} placeholder={field.placeholder} autoComplete="off"
+                  inputMode={/phone/i.test(field.key) ? "tel" : field.key === "date" || field.key === "time" ? "numeric" : undefined}
+                  maxLength={field.key === "date" ? 10 : field.key === "time" ? 5 : undefined} aria-invalid={errors[field.key] || undefined}
+                  className="h-8 w-full min-w-0 rounded-md border bg-transparent px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-invalid:border-destructive" />
+              )}
+              {errors[field.key] && <p className="text-xs text-destructive">Obligatoire</p>}
+            </div>
+          );
+        })}
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => void onAnswer(card.cancelPrompt)}>Annuler</Button>
+          {missing.length > 0 && <Button type="submit" size="sm" disabled={disabled}>Valider</Button>}
+          {!missing.length && card.confirmPrompt && <Button type="button" size="sm" disabled={disabled} onClick={() => void onAnswer(card.confirmPrompt!)}>Confirmer</Button>}
         </div>
-      ))}
-      <div className="flex justify-end gap-2">
-        <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => void onAnswer(card.cancelPrompt)}>Annuler</Button>
-        {card.confirmPrompt && <Button type="button" size="sm" disabled={disabled} onClick={() => void onAnswer(card.confirmPrompt!)}>Confirmer</Button>}
-      </div>
+      </form>
     </div>
   );
 }

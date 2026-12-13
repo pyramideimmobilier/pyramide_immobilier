@@ -203,6 +203,7 @@ export function ScheduleVisitDialog({
       listingId: prefilledListingId ?? "",
       isExternalListing: false,
       externalListingRef: "",
+      externalProperty: { agency: "", agencyPhone: "", address: "", propertyType: "", price: "", notes: "" },
       scheduledAt: applyTimePart(new Date(), "09:00"),
       status: "SCHEDULED",
       notes: "",
@@ -246,7 +247,7 @@ export function ScheduleVisitDialog({
               render={({ field }) => (
                 <FormItem className="flex items-center justify-between rounded-lg border p-3">
                   <FormLabel className="cursor-pointer">
-                    Bien externe (hors portefeuille)
+                    Bien d’une autre agence
                   </FormLabel>
                   <FormControl>
                     <Switch
@@ -260,22 +261,87 @@ export function ScheduleVisitDialog({
 
             {/* Listing selector OR external ref */}
             {isExternal ? (
-              <FormField
-                control={form.control}
-                name="externalListingRef"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Référence du bien externe</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="Ex: Appt Bir el Djir, 3p, 80m²…"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              // Our client visits a property of another agency: the agency and the property's address.
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="externalProperty.agency"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Agence *</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Nom de l’agence partenaire" {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="externalProperty.address"
+                  render={({ field }) => (
+                    <FormItem className="sm:col-span-2">
+                      <FormLabel>Adresse / commune *</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Ex : Cité 200 logements, Bir El Djir" {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="externalProperty.agencyPhone"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Téléphone de l’agence</FormLabel>
+                      <FormControl>
+                        <Input placeholder="05 / 06 / 07…" {...field} value={field.value ?? ""} inputMode="tel" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="externalProperty.propertyType"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Type de bien</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Ex : Appartement F3" {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="externalProperty.price"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Prix</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Ex : 2 milliards" {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="externalProperty.notes"
+                  render={({ field }) => (
+                    <FormItem className="sm:col-span-2">
+                      <FormLabel>Notes</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Infos sur le bien" {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
             ) : (
               <FormField
                 control={form.control}

@@ -18,7 +18,7 @@ import { answerDocumentQuestion, isDocumentQuestion } from "@/lib/assistant-docu
 import { dailyAssistantPlan } from "@/lib/assistant-briefing";
 import { pipelineInput, parsePipelineDetails, pipelineInstructions, runPipelineAction, type PipelineContext } from "@/lib/assistant-pipeline";
 import { canUseAssistantOperations } from "@/constants/values";
-import { clientTypeFrom, createFromAssistant, creationIntents, creationInstructions, leadSourceFrom, shortDraftAnswer, type CreationDraft } from "@/lib/assistant-creation";
+import { cardFormPatch, cardFormValues, clientTypeFrom, createFromAssistant, creationIntents, creationInstructions, leadSourceFrom, shortDraftAnswer, type CreationDraft } from "@/lib/assistant-creation";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { VISIT_SLOT_MS } from "@/lib/visit-slot";
 import { z } from "zod";
@@ -309,29 +309,42 @@ function agentClientPreview<T>(agentId: unknown, records: T[]): { records: T[]; 
  */
 async function answerVisitCard(question: string, access: AssistantScope, visit: VisitContext) {
   const text = question.trim();
-  const plain = text.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "'");
-  if (text.length > 40) return undefined;
+  const plain = plainOf(text);
   if (plain === plainOf(VISIT_CANCEL_PROMPT)) return { answer: "Visite abandonnée.", visitContext: { pending: false } satisfies VisitContext, interpretation: "ai" as const };
+  // The card sends every answer at once, one "Libellé : valeur" per line; a short typed answer is one line.
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const fromForm = lines.length > 1 || /^(?:type|source|bien|date|heure|agence|adresse)\s*:/i.test(plainOf(lines[0] ?? ""));
+  if (!fromForm && text.length > 40) return undefined;
   const next: VisitContext = { ...visit, newClient: visit.newClient ? { ...visit.newClient } : undefined };
   let changed = plain === plainOf(VISIT_CONFIRM_PROMPT);
-  const today = formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd");
-  if (/^aujourd'?hui$|^today$/.test(plain)) { next.date = today; changed = true; }
-  else if (/^demain$|^tomorrow$/.test(plain)) { next.date = formatInTimeZone(new Date(Date.now() + 86_400_000), timeZone, "yyyy-MM-dd"); changed = true; }
-  const day = /^(?:date\s*:?\s*)?(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(plain);
-  if (day) { next.date = `${day[3]}-${day[2].padStart(2, "0")}-${day[1].padStart(2, "0")}`; changed = true; }
-  const hour = /^(?:heure\s*:?\s*)?(?:a\s+)?(\d{1,2})\s*(?:h|:)\s*(\d{2})?$/.exec(plain);
-  if (hour && Number(hour[1]) < 24) { next.time = `${hour[1].padStart(2, "0")}:${hour[2] ?? "00"}`; changed = true; }
-  const property = /^bien\s*:?\s*(.+)$/.exec(text);
-  if (property) { next.requestedListing = property[1].trim(); next.listingId = undefined; changed = true; }
-  if (next.newClient && !day && !hour && !property) {
-    const type = clientTypeFrom(text);
-    const source = leadSourceFrom(text);
-    if (type && !next.newClient.type) { next.newClient.type = type; changed = true; }
-    else if (source && !next.newClient.leadSource) { next.newClient.leadSource = source; changed = true; }
+  let listing: string | undefined;
+  for (const line of lines) {
+    const raw = line.replace(/^(?:type|source|bien|date|heure|agence|adresse)\s*:\s*/i, "");
+    const field = /^(type|source|bien|date|heure|agence|adresse)\s*:/i.exec(plainOf(line))?.[1];
+    const value = plainOf(raw);
+    let used = false;
+    if (field === "bien") { listing = raw.trim(); next.requestedListing = listing; next.listingId = undefined; used = true; }
+    if (field === "agence" || field === "adresse") { next.external = { ...next.external, [field === "agence" ? "agency" : "address"]: raw.trim() }; used = true; }
+    if ((!field || field === "date") && /^aujourd'?hui$|^today$/.test(value)) { next.date = formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd"); used = true; }
+    else if ((!field || field === "date") && /^demain$|^tomorrow$/.test(value)) { next.date = formatInTimeZone(new Date(Date.now() + 86_400_000), timeZone, "yyyy-MM-dd"); used = true; }
+    const day = (!field || field === "date") ? /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(value) : null;
+    if (day) { next.date = `${day[3]}-${day[2].padStart(2, "0")}-${day[1].padStart(2, "0")}`; used = true; }
+    const hour = (!field || field === "heure") ? /^(?:a\s+)?(\d{1,2})\s*(?:h|:)\s*(\d{2})?$/.exec(value) : null;
+    if (hour && Number(hour[1]) < 24) { next.time = `${hour[1].padStart(2, "0")}:${hour[2] ?? "00"}`; used = true; }
+    if (next.newClient && !used && (!field || field === "type" || field === "source")) {
+      const type = field !== "source" ? clientTypeFrom(raw) : undefined;
+      const source = field !== "type" ? leadSourceFrom(raw) : undefined;
+      if (type) { next.newClient.type = type; used = true; }
+      else if (source) { next.newClient.leadSource = source; used = true; }
+    }
+    if (!used && fromForm) return undefined;
+    changed ||= used;
   }
   if (!changed) return undefined;
+  // "Valider" on the card with everything filled: create directly (no extra Confirmer step).
+  if (fromForm) next.confirmNow = true;
   return {
-    ...await confirmAssistantVisit(access, undefined, { date: next.date, time: next.time, listing: property ? next.requestedListing : undefined }, next, "fr", undefined, false, text),
+    ...await confirmAssistantVisit(access, undefined, { date: next.date, time: next.time, listing }, next, "fr", undefined, false, text),
     interpretation: "ai" as const,
   };
 }
@@ -361,6 +374,11 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   if (visit?.pending && !visit.visitId && canUseAssistantOperations(access.role)) {
     const fromCard = await answerVisitCard(question, access, visit);
     if (fromCard) return { ...fromCard, conversationTitle: titleForAssistantIntent("confirm_visit") };
+  }
+  // The draft card's form (all missing fields at once, "Libellé : valeur" per line): continue the draft directly.
+  const formValues = draft && canUseAssistantOperations(access.role) ? cardFormValues(question) : undefined;
+  if (draft && formValues) {
+    return { ...await createFromAssistant(access, draft.intent, cardFormPatch(formValues), draft, "fr", question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
   // "Acheteur", "appel"… answering the pending new client: continue that draft directly, without the model.
   if (draft && shortDraftAnswer(draft, question)) {

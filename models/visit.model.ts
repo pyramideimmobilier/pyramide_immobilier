@@ -11,6 +11,8 @@ export interface IVisit {
   // Free-text ref when visiting an external ("Autre") listing
   isExternalListing: boolean;
   externalListingRef?: string;
+  /** A property of another agency (our client visits it): the partner agency and the property. */
+  externalProperty?: { agency?: string; agencyPhone?: string; address?: string; propertyType?: string; price?: string; notes?: string };
 
   scheduledAt: Date;
   status: VisitStatus;
@@ -39,6 +41,14 @@ const visitSchema = new Schema<IVisit>(
 
     isExternalListing: { type: Boolean, default: false },
     externalListingRef: { type: String, trim: true },
+    externalProperty: {
+      agency: { type: String, trim: true },
+      agencyPhone: { type: String, trim: true },
+      address: { type: String, trim: true },
+      propertyType: { type: String, trim: true },
+      price: { type: String, trim: true },
+      notes: { type: String, trim: true },
+    },
 
     scheduledAt: { type: Date, required: true },
     status: {

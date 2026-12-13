@@ -16,7 +16,7 @@ export type Reply = {
   records?: ResultRow[];
   moreHref?: string;
   creationCard?: { title: string; choices: { label: string; prompt: string }[]; fields?: { label: string; value: string }[];
-    missing?: { key: string; label: string; choices?: { label: string; prompt: string }[]; placeholder?: string; prefix?: string }[]; confirmPrompt?: string; cancelPrompt: string };
+    missing?: { key: string; label: string; choices?: { label: string; prompt: string }[]; placeholder?: string; prefix?: string; required?: boolean }[]; confirmPrompt?: string; cancelPrompt: string };
   proposals?: VisitProposal[];
   visitMessage?: VisitMessageDraft;
   groups?: { label: string; count: number; records: ResultRow[]; moreHref?: string }[];

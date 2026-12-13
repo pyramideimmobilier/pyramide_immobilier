@@ -6,6 +6,15 @@ export const scheduleVisitSchema = z
     clientId: z.string().min(1, "Client requis"),
     isExternalListing: z.boolean().default(false),
     externalListingRef: z.string().trim().optional(),
+    // A property of another agency: the agency and the address are required, the rest is optional.
+    externalProperty: z.object({
+      agency: z.string().trim().max(120).optional(),
+      agencyPhone: z.string().trim().max(40).optional(),
+      address: z.string().trim().max(200).optional(),
+      propertyType: z.string().trim().max(60).optional(),
+      price: z.string().trim().max(60).optional(),
+      notes: z.string().trim().max(500).optional(),
+    }).optional(),
     scheduledAt: z.coerce.date({ required_error: "Date de visite requise" }),
     status: z.enum(["SCHEDULED", "COMPLETED"]).default("SCHEDULED"),
     notes: z.string().optional(),
@@ -21,11 +30,13 @@ export const scheduleVisitSchema = z
       });
     }
     if (data.isExternalListing && !data.externalListingRef?.trim()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "La référence du bien externe est requise",
-        path: ["externalListingRef"],
-      });
+      // Another agency's property: its agency and address describe it (older visits use a free-text reference).
+      if (!data.externalProperty?.agency?.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Le nom de l’agence est requis", path: ["externalProperty", "agency"] });
+      }
+      if (!data.externalProperty?.address?.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "L’adresse du bien est requise", path: ["externalProperty", "address"] });
+      }
     }
   });
 

@@ -63,7 +63,7 @@ export function VisitsList({ visits, showAgent = false, showClient = true }: Pro
               <div className="flex flex-wrap justify-end gap-1"><VisitStatusBadge status={visit.status} />{visit.outcome && <VisitOutcomeBadge outcome={visit.outcome} />}</div>
             </div>
             <div className="mt-3 space-y-2 border-y py-3 text-sm">
-              {visit.isExternalListing ? <div className="flex items-center gap-2"><Building2 className="h-4 w-4 text-muted-foreground" /><span className="italic text-muted-foreground">{visit.externalListingRef ?? "Bien externe"}</span></div> : visit.listing ? <Link href={ROUTES.LISTING_DETAIL_DASHBOARD(visit.listing._id)} className="flex items-center gap-2 font-medium"><Building2 className="h-4 w-4 text-muted-foreground" /><span className="truncate">{visit.listing.referenceCode ? `${visit.listing.referenceCode} · ` : ""}{visit.listing.title ?? "Bien"}</span></Link> : null}
+              {visit.isExternalListing ? <ExternalProperty visit={visit} /> : visit.listing ? <Link href={ROUTES.LISTING_DETAIL_DASHBOARD(visit.listing._id)} className="flex items-center gap-2 font-medium"><Building2 className="h-4 w-4 text-muted-foreground" /><span className="truncate">{visit.listing.referenceCode ? `${visit.listing.referenceCode} · ` : ""}{visit.listing.title ?? "Bien"}</span></Link> : null}
               {showClient && visit.client && <Link href={ROUTES.CLIENT_DETAIL(visit.client._id)} className="flex items-center gap-2"><User className="h-4 w-4 text-muted-foreground" /><span className="truncate">{[visit.client.firstName, visit.client.lastName].filter(Boolean).join(" ") || visit.client.phone}</span></Link>}
               {showAgent && <div className="flex items-center gap-2 text-muted-foreground"><User className="h-4 w-4" />{visit.agent ? `${visit.agent.firstname} ${visit.agent.lastname}` : "Agent non assigné"}</div>}
               {visit.status === "COMPLETED" && visit.clientFeedback && <div className="rounded-md bg-muted/50 p-2 text-xs"><p><span className="font-medium">Compte rendu :</span> {visit.clientFeedback}</p>{visit.interestLevel && <p>Intérêt : {visit.interestLevel}/5</p>}{visit.refusalReason && <p>Refus : {visit.refusalReason}</p>}{visit.nextAction && <p>Prochaine action : {visit.nextAction}{visit.nextActionAt ? ` · ${format(new Date(visit.nextActionAt), "dd/MM/yyyy HH:mm")}` : ""}</p>}</div>}
@@ -103,12 +103,7 @@ export function VisitsList({ visits, showAgent = false, showClient = true }: Pro
               </TableCell>
               <TableCell>
                 {visit.isExternalListing ? (
-                  <div className="flex items-center gap-1.5 text-sm">
-                    <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="text-muted-foreground italic">
-                      {visit.externalListingRef ?? "Externe"}
-                    </span>
-                  </div>
+                  <ExternalProperty visit={visit} />
                 ) : visit.listing ? (
                   <Link
                     href={ROUTES.LISTING_DETAIL_DASHBOARD(visit.listing._id)}
@@ -194,6 +189,20 @@ export function VisitsList({ visits, showAgent = false, showClient = true }: Pro
         </TableBody>
       </Table>
       </div>
+    </div>
+  );
+}
+
+/** A visit to another agency's property: "Autre agence · <nom>" and the address instead of a reference. */
+function ExternalProperty({ visit }: { visit: PopulatedVisit }) {
+  const agency = visit.externalProperty?.agency;
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 text-sm">
+      <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      {agency && <Badge variant="outline" className="shrink-0 text-[10px]">Autre agence · {agency}</Badge>}
+      <span className="truncate italic text-muted-foreground">
+        {agency ? visit.externalProperty?.address : visit.externalListingRef ?? "Bien externe"}
+      </span>
     </div>
   );
 }

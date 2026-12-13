@@ -40,13 +40,32 @@ export type VisitContext = {
   newClient?: { phone: string; type?: string; leadSource?: string };
   /** Everything is known for a new client's visit: waiting for Confirmer. */
   awaitingConfirm?: boolean;
+  /** A property of another agency (not in our catalogue): its agency and address. */
+  external?: { agency?: string; address?: string };
+  /** The card's Valider with every field: create without asking Confirmer. Never stored. */
+  confirmNow?: boolean;
 };
+
+/** "v946", "V-946", "V0000946" → "V-0000946" (references are a letter, a dash and 7 digits). */
+export function propertyReferenceIn(text: string) {
+  const match = /(?<![\p{L}\d])([VLvl])(?:\s*-\s*)?(\d{3,7})(?!\d)/u.exec(text);
+  return match ? `${match[1].toUpperCase()}-${match[2].padStart(7, "0")}` : undefined;
+}
 
 export const VISIT_CONFIRM_PROMPT = "Confirmer la visite";
 export const VISIT_CANCEL_PROMPT = "Annuler cette visite";
 const CLIENT_TYPE_LABELS: Record<string, string> = { BUYER: "Acheteur", RENTER: "Locataire", SELLER: "Vendeur", INVESTOR: "Investisseur" };
 const LEAD_SOURCE_LABELS: Record<string, string> = { DIRECT_CALL: "Appel", WALK_IN: "Passage à l’agence", FACEBOOK: "Facebook", INSTAGRAM: "Instagram", TIKTOK: "TikTok", OUEDKNISS: "Ouedkniss", REFERRAL: "Recommandation", WEBSITE: "Site web" };
 const chips = (labels: string[]) => labels.map((label) => ({ label, prompt: label }));
+/** Property (ours, or another agency's), date and time still to give, as fields of the card's form. */
+const visitSlotFields = (hasListing: boolean, date?: string, time?: string, external?: { agency?: string; address?: string }) => [
+  ...(external ? [
+    ...(!external.agency ? [{ key: "agency", label: "Agence (autre agence)", placeholder: "Nom de l’agence", prefix: "Agence", required: true }] : []),
+    ...(!external.address ? [{ key: "address", label: "Adresse du bien", placeholder: "Ex : Cité 200 logements, Bir El Djir", prefix: "Adresse", required: true }] : []),
+  ] : !hasListing ? [{ key: "listing", label: "Bien (référence ou titre)", placeholder: "V-0000000", prefix: "Bien", required: true }] : []),
+  ...(!date ? [{ key: "date", label: "Date", prefix: "Date", required: true, choices: chips(["Aujourd’hui", "Demain"]), placeholder: "JJ-MM-AAAA" }] : []),
+  ...(!time ? [{ key: "time", label: "Heure", prefix: "Heure", required: true, placeholder: "HH:MM" }] : []),
+];
 
 const tz = "Africa/Algiers";
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -88,7 +107,9 @@ export async function confirmAssistantVisit(
     value && words.includes(" " + normalizeTitle(value) + " "))) ?? [];
   const selectedChoice = selected?.listing ? context?.choices?.filter((choice) => [choice.title, choice.reference].some((value) => value && normalizeTitle(value) === normalizeTitle(selected.listing!))) : [];
   const chosen = explicitChoices.length === 1 ? explicitChoices[0] : selectedChoice?.length === 1 ? selectedChoice[0] : undefined;
-  const listingTitle = chosen?.reference || chosen?.title || selected?.listing || pending?.requestedListing;
+  // A reference typed in the message (any format) fills the property when the model did not pick it up.
+  const typedListing = chosen?.reference || chosen?.title || selected?.listing || pending?.requestedListing || propertyReferenceIn(question);
+  const listingTitle = typedListing && propertyReferenceIn(typedListing) && /^[VLvl](?:\s*-\s*)?\d{3,7}$/.test(typedListing.trim()) ? propertyReferenceIn(typedListing) : typedListing;
   const agentName = requestedAgent?.trim().replace(/\s+/g, " ");
   const requiresAgent = isAssistant || (isAgencyScope(scope) && assignVisit) || Boolean(agentName || pending?.agentId || pending?.assignVisit);
   const agents = requiresAgent && (agentName || pending?.agentId) ? await findVisitAgents(agentName, pending?.agentId) : [];
@@ -173,6 +194,14 @@ export async function confirmAssistantVisit(
     ...(time ? { time } : {}),
   };
 
+  // "Visite chez l'agence X", "bien d'une autre agence": the property is not ours; its agency and address are asked.
+  const external = !listing && (pending?.external || /autre\s+agence|chez\s+l['’]?\s*agence|agence\s+partenaire|une\s+agence\s+concurrente/i.test(question))
+    ? { ...pending?.external } : undefined;
+  if (external) { visitContext.external = external; delete visitContext.requestedListing; }
+  const hasProperty = Boolean(listing) || Boolean(external?.agency && external.address);
+  const propertyLabel = listing ? [listing.referenceCode, listing.title].filter(Boolean).join(" · ")
+    : external?.agency ? `Agence ${external.agency}${external.address ? ` · ${external.address}` : ""}` : "";
+
   // A telephone that matches no client: the client is created together with the visit.
   const phoneIdentity = !client && clients.length === 0 && clientIdentity && /^[+\d][\d\s().-]{7,}$/.test(clientIdentity.trim()) ? clientIdentity.trim() : undefined;
   const newClient = phoneIdentity || (pending?.newClient && !client) ? {
@@ -187,13 +216,11 @@ export async function confirmAssistantVisit(
     visitContext.newClient = newClient;
     visitContext.requestedClient = newClient.phone;
     const missingFields = [
-      ...(!newClient.type ? [{ key: "type", label: "Type de client", choices: chips(["Acheteur", "Locataire", "Investisseur"]) }] : []),
-      ...(!newClient.leadSource ? [{ key: "leadSource", label: "Source du lead", choices: chips(Object.values(LEAD_SOURCE_LABELS)) }] : []),
-      ...(!listing ? [{ key: "listing", label: "Bien (référence)", placeholder: "V-0000000", prefix: "Bien" }] : []),
-      ...(!date ? [{ key: "date", label: "Date", choices: chips(["Aujourd’hui", "Demain"]), placeholder: "JJ-MM-AAAA", prefix: "Date" }] : []),
-      ...(!time ? [{ key: "time", label: "Heure", placeholder: "HH:MM", prefix: "Heure" }] : []),
+      ...(!newClient.type ? [{ key: "type", label: "Type de client", prefix: "Type", required: true, choices: chips(["Acheteur", "Locataire", "Investisseur"]) }] : []),
+      ...(!newClient.leadSource ? [{ key: "leadSource", label: "Source du lead", prefix: "Source", required: true, choices: chips(Object.values(LEAD_SOURCE_LABELS)) }] : []),
+      ...visitSlotFields(Boolean(listing), date, time, external),
     ];
-    const ready = !missingFields.length && Boolean(listing && date && time);
+    const ready = !missingFields.length && Boolean(hasProperty && date && time);
     if (ready) {
       const slot = fromZonedTime(`${date}T${time}`, tz);
       if (!Number.isFinite(slot.getTime()) || slot <= new Date()) {
@@ -204,12 +231,12 @@ export async function confirmAssistantVisit(
       { label: "Téléphone", value: newClient.phone },
       ...(newClient.type ? [{ label: "Type", value: CLIENT_TYPE_LABELS[newClient.type] ?? newClient.type }] : []),
       ...(newClient.leadSource ? [{ label: "Source", value: LEAD_SOURCE_LABELS[newClient.leadSource] ?? newClient.leadSource }] : []),
-      ...(listing ? [{ label: "Bien", value: [listing.referenceCode, listing.title].filter(Boolean).join(" · ") }] : []),
+      ...(propertyLabel ? [{ label: "Bien", value: propertyLabel }] : []),
       ...(agent ? [{ label: "Agent", value: [agent.firstname, agent.lastname].filter(Boolean).join(" ") }] : []),
       ...(date ? [{ label: "Date", value: date.split("-").reverse().join("/") }] : []),
       ...(time ? [{ label: "Heure", value: time }] : []),
     ];
-    const confirming = ready && pending?.awaitingConfirm && normalizeTitle(question) === normalizeTitle(VISIT_CONFIRM_PROMPT);
+    const confirming = ready && (pending?.confirmNow || (pending?.awaitingConfirm && normalizeTitle(question) === normalizeTitle(VISIT_CONFIRM_PROMPT)));
     if (!confirming) {
       return {
         answer: ready
@@ -228,7 +255,7 @@ export async function confirmAssistantVisit(
     const parsed = clientSchema.safeParse({
       phone: (() => { const key = normalizePhoneKey(newClient.phone); return /^0[567]\d{8}$/.test(newClient.phone.replace(/\D/g, "")) ? `+213${newClient.phone.replace(/\D/g, "").slice(1)}` : key ? `+${key}` : newClient.phone; })(),
       type: newClient.type, leadSource: newClient.leadSource, profileKind: "INDIVIDUAL", city: "Oran",
-      extraNotes: `- Souhaite visiter ${listing!.referenceCode || listing!.title}${agentFirst ? ` avec ${agentFirst}` : ""}`,
+      extraNotes: `- Souhaite visiter ${listing ? listing.referenceCode || listing.title : `un bien de l’agence ${external?.agency}${external?.address ? `, ${external.address}` : ""}`}${agentFirst ? ` avec ${agentFirst}` : ""}`,
     });
     if (!parsed.success) return { answer: say("Je n’ai pas pu préparer la fiche du client. Vérifiez le numéro.", "Could not prepare the client record. Check the number.", "تعذر تجهيز ملف الزبون. تحققي من الرقم.", "Ma qdertch nwajed la fiche. Chouf le numéro."), visitContext };
     const created = await createClient(parsed.data);
@@ -237,34 +264,31 @@ export async function confirmAssistantVisit(
   }
   const visitClient: { _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; phone?: string; phone2?: string } | undefined = client ?? createdClient;
 
-  // Date or time still missing for a known client: ask in the card too (buttons and small inputs).
-  if (visitClient && listing && (!date || !time) && !newClient) {
+  // Property, date or time still missing for a known client: one form in the card.
+  if (visitClient && (!hasProperty || !date || !time) && !newClient) {
     return {
-      answer: say("Pour ajouter la visite, indiquez : ", "To add the visit, please provide: ", "لإضافة الزيارة، حدد: ", "Bach nzid la visite, 3tini : ") + [!date ? say("la date", "the date", "التاريخ", "la date") : "", !time ? say("l’heure", "the time", "الساعة", "l’heure") : ""].filter(Boolean).join(", ") + ".",
+      answer: say("Pour ajouter la visite, indiquez : ", "To add the visit, please provide: ", "لإضافة الزيارة، حدد: ", "Bach nzid la visite, 3tini : ") + [!hasProperty ? (external ? say("l’agence et l’adresse du bien", "the agency and the property address", "الوكالة وعنوان العقار", "l’agence w l’adresse ta3 l’bien") : say("le bien", "the property", "العقار", "l’bien")) : "", !date ? say("la date", "the date", "التاريخ", "la date") : "", !time ? say("l’heure", "the time", "الساعة", "l’heure") : ""].filter(Boolean).join(", ") + ".",
       visitContext,
       creationCard: {
         title: "Nouvelle visite", choices: [], cancelPrompt: VISIT_CANCEL_PROMPT,
         fields: [
           { label: "Client", value: [visitClient.firstName, visitClient.lastName].filter(Boolean).join(" ") || visitClient.referenceCode || "" },
-          { label: "Bien", value: [listing.referenceCode, listing.title].filter(Boolean).join(" · ") },
+          ...(propertyLabel ? [{ label: "Bien", value: propertyLabel }] : []),
           ...(agent ? [{ label: "Agent", value: [agent.firstname, agent.lastname].filter(Boolean).join(" ") }] : []),
           ...(date ? [{ label: "Date", value: date.split("-").reverse().join("/") }] : []),
         ],
-        missing: [
-          ...(!date ? [{ key: "date", label: "Date", choices: chips(["Aujourd’hui", "Demain"]), placeholder: "JJ-MM-AAAA", prefix: "Date" }] : []),
-          ...(!time ? [{ key: "time", label: "Heure", placeholder: "HH:MM", prefix: "Heure" }] : []),
-        ],
+        missing: visitSlotFields(Boolean(listing), date, time, external),
       },
     };
   }
 
   const missing = [
     ...(!visitClient ? [say("le nom ou la référence du client", "the client’s name or reference", "اسم الزبون أو مرجعه", "esm l’client wela référence")] : []),
-    ...(!listing ? [say("la référence ou le titre du bien", "the property reference or title", "مرجع العقار أو عنوانه", "référence wela titre ta3 l’bien")] : []),
+    ...(!hasProperty ? [say("la référence ou le titre du bien", "the property reference or title", "مرجع العقار أو عنوانه", "référence wela titre ta3 l’bien")] : []),
     ...(!date ? [say("la date", "the date", "التاريخ", "la date")] : []),
     ...(!time ? [say("l’heure", "the time", "الساعة", "l’heure")] : []),
   ];
-  if (!visitClient || !listing || !date || !time) {
+  if (!visitClient || !hasProperty || !date || !time) {
     return { answer: say("Pour ajouter la visite, indiquez : ", "To add the visit, please provide: ", "لإضافة الزيارة، حدد: ", "Bach nzid la visite, 3tini : ") + missing.join(", ") + ".", visitContext };
   }
 
@@ -275,8 +299,9 @@ export async function confirmAssistantVisit(
   }
 
   const result = await scheduleVisit({
-    clientId: String(visitClient._id), listingId: String(listing._id), scheduledAt,
-    isExternalListing: false, status: "SCHEDULED", deduplicate: true,
+    clientId: String(visitClient._id), scheduledAt, status: "SCHEDULED", deduplicate: true,
+    ...(listing ? { listingId: String(listing._id), isExternalListing: false }
+      : { isExternalListing: true, externalProperty: { agency: external?.agency, address: external?.address } }),
     ...(agent ? { assignedAgentId: agentId } : {}),
     notes: "Visite confirmée par le client, enregistrée depuis l’Assistant IA.",
   });
@@ -285,25 +310,12 @@ export async function confirmAssistantVisit(
   const visitId = String((result.data as { _id?: unknown })._id ?? "");
   const persisted = visitId ? await Visit.findById(visitId).select("calendarEventId") : null;
   const name = [visitClient.firstName, visitClient.lastName].filter(Boolean).join(" ") || visitClient.referenceCode;
-  const title = listing.title || listing.referenceCode || "Bien immobilier";
+  const title = listing ? listing.title || listing.referenceCode || "Bien immobilier" : propertyLabel;
   const when = formatInTimeZone(scheduledAt, tz, "dd/MM/yyyy HH:mm");
   let notice = "";
   const agentLabel = agent ? [agent.firstname, agent.lastname].filter(Boolean).join(" ") : "";
-  if (agent && persisted?.calendarEventId) {
-    try {
-      const notificationId = createHash("sha256").update(`assistant-visit:${visitId}:${agentId}`).digest("hex").slice(0, 24);
-      await Notification.updateOne({ _id: notificationId }, { $setOnInsert: {
-        recipient: agentId, type: "VISIT_SCHEDULED", title: "Nouvelle visite confirmée",
-        body: `${when} (Alger) · ${title} · ${name}`,
-        relatedEntity: { type: "VISIT", id: visitId }, read: false, link: ROUTES.SCHEDULE,
-      } }, { upsert: true, runValidators: true, setDefaultsOnInsert: true });
-      notice = say("Notification envoyée à l’agent.", "Agent notified.", "تم إشعار الوكيل.", "L’agent rah notifié.");
-    } catch (error) {
-      console.error("Failed to notify assigned visit agent", error);
-      notice = say("La notification a échoué. Relancez la confirmation pour réessayer.", "Notification failed. Repeat the confirmation to retry.", "تعذر إرسال الإشعار. أعيدي التأكيد للمحاولة مجدداً.", "La notification ma r7etch. 3awdi la confirmation.");
-      return { answer: `${name} · ${title} · ${when} (Alger) · ${agentLabel}\n${notice}`, visitContext };
-    }
-  }
+  // The agent's notification (with the bon de visite to prepare) and the client's follow-up are added by scheduleVisit.
+  if (agent && persisted?.calendarEventId) notice = say("Notification envoyée à l’agent.", "Agent notified.", "تم إشعار الوكيل.", "L’agent rah notifié.");
   if (agent && !persisted?.calendarEventId) {
     return { answer: say("La visite est enregistrée. Relancez la confirmation pour terminer l’ajout au planning et la notification.", "The visit is saved. Repeat the confirmation to finish adding it to the calendar and notifying the agent.", "تم حفظ الزيارة. أعيدي التأكيد لإضافتها إلى الجدول وإشعار الوكيل.", "La visite tsajlet. 3awdi la confirmation bach tzidiha f planning w tnotifi l’agent."), visitContext };
   }
@@ -313,17 +325,18 @@ export async function confirmAssistantVisit(
     ? say("Visite confirmée et ajoutée à votre planning", "Visit confirmed and added to your schedule", "تم تأكيد الزيارة وإضافتها إلى جدولك", "La visite confirmée w tzadet f planning")
     : say("Visite enregistrée dans le CRM", "Visit saved in the CRM", "تم تسجيل الزيارة في النظام", "La visite tsajlet f CRM");
   return {
-    answer: `${confirmation} : ${name} · ${title} · ${when} (Alger).${notice ? `\n${notice}` : ""}\n${say("Voulez-vous que je prépare le bon de visite pour cette visite ?", "Shall I prepare the visit form (bon de visite) for this visit?", "هل أحضّر وصل الزيارة لهذه الزيارة؟", "Nwajed lek le bon de visite ta3 had la visite ?")}`,
+    // The bon de visite is offered for our own properties only (another agency's: later).
+    answer: `${confirmation} : ${name} · ${title} · ${when} (Alger).${notice ? `\n${notice}` : ""}${listing ? `\n${say("Voulez-vous que je prépare le bon de visite pour cette visite ?", "Shall I prepare the visit form (bon de visite) for this visit?", "هل أحضّر وصل الزيارة لهذه الزيارة؟", "Nwajed lek le bon de visite ta3 had la visite ?")}` : ""}`,
     records: [
       // Opens the bon de visite with this client, this property and the visit's date.
-      { label: say("Préparer le bon de visite", "Prepare the bon de visite", "تحضير وصل الزيارة", "Wajed le bon de visite"), detail: `${name} · ${when}`,
-        href: await bonDeVisiteHref(String(visitClient._id), String(listing._id), visitId || undefined) },
+      ...(listing ? [{ label: say("Préparer le bon de visite", "Prepare the bon de visite", "تحضير وصل الزيارة", "Wajed le bon de visite"), detail: `${name} · ${when}`,
+        href: await bonDeVisiteHref(String(visitClient._id), String(listing._id), visitId || undefined) }] : []),
       ...(visitId && !agent ? [{ label: say("Voir la visite", "View visit", "عرض الزيارة", "Chouf la visite"), href: ROUTES.VISIT_DETAIL(visitId) }] : []),
       ...(!agent ? [{ label: say("Mon planning", "My schedule", "جدولي", "Planning ta3i"), href: ROUTES.SCHEDULE }] : []),
     ],
     visitMessage: buildVisitMessage("confirmed", { firstName: visitClient.firstName, phone: visitClient.phone, phone2: visitClient.phone2 }, title, scheduledAt),
     clientContextId: String(visitClient._id),
-    visitContext: { clientId: String(visitClient._id), listingId: String(listing._id), visitId, pending: false, ...(agent ? { agentId } : {}) },
+    visitContext: { clientId: String(visitClient._id), ...(listing ? { listingId: String(listing._id) } : {}), visitId, pending: false, ...(agent ? { agentId } : {}) },
   };
 }
 
