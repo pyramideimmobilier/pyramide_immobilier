@@ -79,7 +79,7 @@ const clientTypeWords: [RegExp, string][] = [
   [/\b(intermediary|interm[eé]diaire|courtier|broker|samsar|simsar)\b|سمسار|وسيط/iu, "INTERMEDIARY"],
 ];
 const clientTypes = ["BUYER", "SELLER", "RENTER", "INVESTOR", "INTERMEDIARY"];
-function clientTypeFrom(value: unknown) {
+export function clientTypeFrom(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return undefined;
   const upper = value.trim().toUpperCase();
   if (clientTypes.includes(upper)) return upper;
