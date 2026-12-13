@@ -15,6 +15,7 @@ type VisitData = {
   status: VisitStatus;
   isExternalListing: boolean;
   externalListingRef?: string;
+  externalProperty?: { agency?: string; agencyPhone?: string; address?: string; propertyType?: string; price?: string; notes?: string };
   notes?: string;
   completedAt?: Date;
 };

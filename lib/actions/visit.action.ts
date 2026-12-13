@@ -58,6 +58,7 @@ export async function scheduleVisit(
     clientId,
     isExternalListing,
     externalListingRef,
+    externalProperty,
     scheduledAt,
     status,
     notes,
@@ -94,7 +95,8 @@ export async function scheduleVisit(
     });
     if (!accessibleClient) return { success: false, error: { message: "Client introuvable dans vos dossiers accessibles" }, status: 404 };
     if (assignedAgentId) {
-      if (visitStatus !== "SCHEDULED" || isExternalListing || scheduledAt <= new Date()) {
+      // Another agency's property can be assigned once its agency and address are known.
+      if (visitStatus !== "SCHEDULED" || (isExternalListing && !(externalProperty?.agency && externalProperty.address)) || scheduledAt <= new Date()) {
         return { success: false, error: { message: "Affectation de visite non autorisée" }, status: 403 };
       }
       const agent = await User.exists({ _id: assignedAgentId, role: { $in: ["AGENT", "MANAGER", "ADMIN", "DEVELOPER"] } });
@@ -172,7 +174,9 @@ export async function scheduleVisit(
       client: clientId,
       agent: assignedAgentId ?? user.data._id,
       isExternalListing: isExternalListing ?? false,
-      externalListingRef: isExternalListing ? externalListingRef : undefined,
+      // Another agency's property: shown everywhere as "Agence <nom> · <adresse>".
+      externalListingRef: isExternalListing ? externalListingRef?.trim() || externalLabel(externalProperty) : undefined,
+      externalProperty: isExternalListing && externalProperty?.agency ? externalProperty : undefined,
       scheduledAt,
       notes,
       status: visitStatus,
@@ -215,6 +219,9 @@ export async function scheduleVisit(
   }
 }
 
+const externalLabel = (property?: { agency?: string; address?: string }) =>
+  [property?.agency ? `Agence ${property.agency}` : "", property?.address].filter(Boolean).join(" · ") || undefined;
+
 /**
  * A visit just planned (from the app or the assistant): a follow-up on the client's record
  * ("Visite prévue le … avec <agent> — bien <ref>") and one in-app notification to the agent,
@@ -227,7 +234,7 @@ async function recordScheduledVisit(visitId: string) {
       .populate("listing", "title referenceCode")
       .populate("agent", "firstname lastname")
       .lean<{
-        _id: Types.ObjectId; scheduledAt: Date; externalListingRef?: string;
+        _id: Types.ObjectId; scheduledAt: Date; externalListingRef?: string; externalProperty?: { agency?: string; address?: string };
         client?: { _id: Types.ObjectId; firstName?: string; lastName?: string; referenceCode?: string };
         listing?: { _id: Types.ObjectId; title?: string; referenceCode?: string };
         agent?: { _id: Types.ObjectId; firstname?: string; lastname?: string };
@@ -237,7 +244,9 @@ async function recordScheduledVisit(visitId: string) {
     const hour = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Algiers", hour: "2-digit", minute: "2-digit" }).format(visit.scheduledAt);
     const agentName = [visit.agent.firstname, visit.agent.lastname].filter(Boolean).join(" ");
     const clientName = [visit.client.firstName, visit.client.lastName].filter(Boolean).join(" ") || visit.client.referenceCode || "Client";
-    const property = visit.listing ? [visit.listing.referenceCode, visit.listing.title].filter(Boolean).join(" · ") : visit.externalListingRef || "bien externe";
+    const property = visit.listing ? [visit.listing.referenceCode, visit.listing.title].filter(Boolean).join(" · ")
+      : visit.externalProperty?.agency ? `de l’agence ${visit.externalProperty.agency}${visit.externalProperty.address ? `, ${visit.externalProperty.address}` : ""}`
+      : visit.externalListingRef || "bien externe";
 
     await FollowUp.create({
       client: visit.client._id, agent: visit.agent._id, listing: visit.listing?._id,
@@ -252,8 +261,9 @@ async function recordScheduledVisit(visitId: string) {
       : ROUTES.SCHEDULE;
     await Notification.updateOne({ _id: createHash("sha256").update(`visit-scheduled:${visitId}:${visit.agent._id}`).digest("hex").slice(0, 24) }, { $setOnInsert: {
       recipient: visit.agent._id, type: "VISIT_SCHEDULED",
-      title: "Nouvelle visite · préparer le bon de visite ?",
-      body: `${clientName} – ${property} – ${day} à ${hour}. Préparer le bon de visite ?`,
+      // No bon de visite yet for another agency's property.
+      title: visit.listing ? "Nouvelle visite · préparer le bon de visite ?" : "Nouvelle visite",
+      body: `${clientName} – ${visit.listing ? property : `bien ${property}`} – ${day} à ${hour}.${visit.listing ? " Préparer le bon de visite ?" : ""}`,
       link: bonDeVisite, relatedEntity: { type: "VISIT", id: visitId }, read: false,
     } }, { upsert: true, runValidators: true, setDefaultsOnInsert: true });
   } catch (error) {

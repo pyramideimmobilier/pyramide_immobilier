@@ -306,17 +306,18 @@ async function answerVisitCard(question: string, access: AssistantScope, visit: 
   if (plain === plainOf(VISIT_CANCEL_PROMPT)) return { answer: "Visite abandonnée.", visitContext: { pending: false } satisfies VisitContext, interpretation: "ai" as const };
   // The card sends every answer at once, one "Libellé : valeur" per line; a short typed answer is one line.
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const fromForm = lines.length > 1 || /^(?:type|source|bien|date|heure)\s*:/i.test(plainOf(lines[0] ?? ""));
+  const fromForm = lines.length > 1 || /^(?:type|source|bien|date|heure|agence|adresse)\s*:/i.test(plainOf(lines[0] ?? ""));
   if (!fromForm && text.length > 40) return undefined;
   const next: VisitContext = { ...visit, newClient: visit.newClient ? { ...visit.newClient } : undefined };
   let changed = plain === plainOf(VISIT_CONFIRM_PROMPT);
   let listing: string | undefined;
   for (const line of lines) {
-    const raw = line.replace(/^(?:type|source|bien|date|heure)\s*:\s*/i, "");
-    const field = /^(type|source|bien|date|heure)\s*:/i.exec(plainOf(line))?.[1];
+    const raw = line.replace(/^(?:type|source|bien|date|heure|agence|adresse)\s*:\s*/i, "");
+    const field = /^(type|source|bien|date|heure|agence|adresse)\s*:/i.exec(plainOf(line))?.[1];
     const value = plainOf(raw);
     let used = false;
     if (field === "bien") { listing = raw.trim(); next.requestedListing = listing; next.listingId = undefined; used = true; }
+    if (field === "agence" || field === "adresse") { next.external = { ...next.external, [field === "agence" ? "agency" : "address"]: raw.trim() }; used = true; }
     if ((!field || field === "date") && /^aujourd'?hui$|^today$/.test(value)) { next.date = formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd"); used = true; }
     else if ((!field || field === "date") && /^demain$|^tomorrow$/.test(value)) { next.date = formatInTimeZone(new Date(Date.now() + 86_400_000), timeZone, "yyyy-MM-dd"); used = true; }
     const day = (!field || field === "date") ? /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(value) : null;
