@@ -304,15 +304,15 @@ function ListingCard({ record, onSend, disabled }: { record: ResultRow; onSend?:
 }
 
 /** A missing free field of the creation card (phone, name…): typed here and sent like a chat answer. */
-function CreationCardInput({ field, onAnswer, disabled }: { field: NonNullable<NonNullable<Reply["creationCard"]>["missing"]>[number]; onAnswer: (prompt: string) => unknown; disabled?: boolean }) {
+function CreationCardInput({ field, onAnswer, disabled, hideLabel }: { field: NonNullable<NonNullable<Reply["creationCard"]>["missing"]>[number]; onAnswer: (prompt: string) => unknown; disabled?: boolean; hideLabel?: boolean }) {
   const [value, setValue] = useState("");
   const send = () => { if (value.trim()) void onAnswer(`${field.prefix ?? field.label} : ${value.trim()}`); };
   return (
     <form className="space-y-1.5" onSubmit={(event) => { event.preventDefault(); send(); }}>
-      <label htmlFor={`creation-${field.key}`} className="text-xs text-muted-foreground">{field.label}</label>
+      <label htmlFor={`creation-${field.key}`} className={hideLabel ? "sr-only" : "text-xs text-muted-foreground"}>{field.label}</label>
       <div className="flex gap-2">
         <input id={`creation-${field.key}`} value={value} onChange={(event) => setValue(event.target.value)} disabled={disabled}
-          placeholder={field.placeholder} inputMode={/phone/i.test(field.key) ? "tel" : undefined} autoComplete="off"
+          placeholder={field.placeholder} inputMode={/phone/i.test(field.key) ? "tel" : field.key === "date" || field.key === "time" ? "numeric" : undefined} autoComplete="off"
           className="h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
         <Button type="submit" size="sm" disabled={disabled || !value.trim()}>OK</Button>
       </div>
@@ -350,23 +350,28 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
           </div>
         </div>
       )}
-      {card.missing?.map((field) => field.choices ? (
+      {card.missing?.map((field) => (
         <div key={field.key} className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">{field.label}</p>
-          <div className="flex flex-wrap gap-2">
-            {field.choices.map((choice) => (
-              <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)}
-                className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
-                {choice.label}
-              </button>
-            ))}
-          </div>
+          {field.choices && (
+            <>
+              <p className="text-xs text-muted-foreground">{field.label}</p>
+              <div className="flex flex-wrap gap-2">
+                {field.choices.map((choice) => (
+                  <button key={choice.label} type="button" disabled={disabled} onClick={() => void onAnswer(choice.prompt)}
+                    className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {/* A field with buttons can also take a typed value (a date besides Aujourd'hui / Demain). */}
+          {(!field.choices || field.placeholder) && <CreationCardInput field={field} disabled={disabled} onAnswer={onAnswer} hideLabel={Boolean(field.choices)} />}
         </div>
-      ) : (
-        <CreationCardInput key={field.key} field={field} disabled={disabled} onAnswer={onAnswer} />
       ))}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => void onAnswer(card.cancelPrompt)}>Annuler</Button>
+        {card.confirmPrompt && <Button type="button" size="sm" disabled={disabled} onClick={() => void onAnswer(card.confirmPrompt!)}>Confirmer</Button>}
       </div>
     </div>
   );
