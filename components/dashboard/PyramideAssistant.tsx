@@ -283,9 +283,14 @@ function ListingCard({ record, onSend, disabled }: { record: ResultRow; onSend?:
   return (
     <li className="py-1.5 first:pt-0">
       <div className="flex items-center gap-3 rounded-xl border bg-card p-2.5 text-card-foreground">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          <House className="size-5" strokeWidth={1.75} aria-hidden />
-        </span>
+        {record.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={record.image} alt="" className="size-14 shrink-0 rounded-lg object-cover" loading="lazy" />
+        ) : (
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <House className="size-5" strokeWidth={1.75} aria-hidden />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           {record.href ? (
             <Link href={record.href} className="block truncate font-semibold underline-offset-4 hover:underline">{record.label}</Link>

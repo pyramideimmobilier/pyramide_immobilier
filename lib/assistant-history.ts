@@ -20,7 +20,7 @@ export type AssistantMessage = {
   pipelineContext?: PipelineContext | null;
   proposals?: VisitProposal[];
   groups?: { label: string; count: number; records: { label: string; detail?: string; href?: string }[]; moreHref?: string }[];
-  records?: { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing" | "document"; documentId?: string; reference?: string; price?: string; subtitle?: string }[];
+  records?: { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing" | "document"; documentId?: string; reference?: string; price?: string; subtitle?: string; image?: string }[];
   moreHref?: string;
   creationCard?: { title: string; choices: { label: string; prompt: string }[]; fields?: { label: string; value: string }[];
     missing?: { key: string; label: string; choices?: { label: string; prompt: string }[]; placeholder?: string; prefix?: string; required?: boolean }[]; confirmPrompt?: string; cancelPrompt: string };
