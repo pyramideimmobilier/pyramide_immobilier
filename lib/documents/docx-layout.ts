@@ -161,6 +161,52 @@ export function dropEmptySections(doc: Document) {
   }
 }
 
+/** A floating picture must not run onto a box drawn beside it (the logo and the title): moves it left,
+ * down to the page's edge, then makes it smaller if it still does not fit. */
+export function separateFloats(doc: Document) {
+  for (const page of Array.from(doc.querySelectorAll<HTMLElement>("section.docx"))) {
+    const boxes = Array.from(page.querySelectorAll<HTMLElement>(":scope > div")).filter((box) => box.style.position === "absolute");
+    for (const image of Array.from(page.querySelectorAll<HTMLImageElement>("img"))) {
+      const holder = image.parentElement as HTMLElement;
+      if (!/float:\s*left/.test(holder.getAttribute("style") ?? "")) continue;
+      const picture = image.getBoundingClientRect();
+      const hit = boxes.map((box) => box.getBoundingClientRect())
+        .filter((box) => box.left > picture.left && box.left < picture.right && box.top < picture.bottom && box.bottom > picture.top);
+      if (!hit.length) continue;
+      const overlap = picture.right - Math.min(...hit.map((box) => box.left)) + 6;
+      const room = picture.left - page.getBoundingClientRect().left - 8;
+      const shift = Math.min(overlap, Math.max(0, room));
+      holder.style.marginLeft = `${(parseFloat(holder.style.marginLeft) || 0) - shift}px`;
+      if (overlap > shift) {
+        const ratio = Math.max(0.6, (picture.width - (overlap - shift)) / picture.width);
+        for (const element of [holder, image]) {
+          element.style.width = `${picture.width * ratio}px`;
+          element.style.height = `${picture.height * ratio}px`;
+        }
+      }
+    }
+  }
+}
+
+/** Word sets the lines of a text box tighter than the browser: a title of three lines ("MANDAT / DE /
+ * VENTE") ran out of its frame and its last line was cut in the PDF. Tightens the lines until it fits. */
+function fitText(box: HTMLElement) {
+  const lines = Array.from(box.querySelectorAll<HTMLElement>("p, span"));
+  const overflows = () => {
+    const inner = box.getBoundingClientRect().bottom - (parseFloat(box.style.borderBottomWidth) || 0) - (parseFloat(box.style.paddingBottom) || 0);
+    const range = box.ownerDocument.createRange();
+    range.selectNodeContents(box);
+    const text = Array.from(range.getClientRects()).filter((rect) => rect.height > 0);
+    // A few pixels to spare: the PDF capture draws text slightly lower and clips it at the frame.
+    return text.length > 0 && Math.max(...text.map((rect) => rect.bottom)) > inner - 4;
+  };
+  for (const height of ["1.15", "1.05", "1"]) {
+    if (!overflows()) return;
+    for (const line of lines) line.style.lineHeight = height;
+  }
+  if (overflows()) box.style.paddingTop = box.style.paddingBottom = "0px";
+}
+
 /** Draws the boxes on the rendered pages and moves their text inside. */
 export function placeBoxes(doc: Document, boxes: Box[]) {
   const find = (text: string) => {
@@ -215,6 +261,7 @@ export function placeBoxes(doc: Document, boxes: Box[]) {
         }
       }
       page.appendChild(div);
+      if (box.hasText) fitText(div);
     }
   }
   // Word wraps text around a text box; here a line that falls on a box with text goes under it.

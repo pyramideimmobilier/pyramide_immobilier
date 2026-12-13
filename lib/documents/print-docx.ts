@@ -1,6 +1,6 @@
 "use client";
 
-import { dropEmptySections, joinSections, placeAnchors, placeBoxes, prepareDocxForPreview } from "./docx-layout";
+import { dropEmptySections, joinSections, placeAnchors, placeBoxes, prepareDocxForPreview, separateFloats } from "./docx-layout";
 
 // Lays a .docx out with docx-preview inside an off-screen frame, page by page, as Word would.
 // The same layout is used to print the document and to export it as a PDF, so both match.
@@ -38,6 +38,7 @@ async function renderDocx(file: Blob) {
   joinSections(doc, prepared.continuous);
   placeAnchors(doc, prepared.anchors);
   placeBoxes(doc, prepared.boxes);
+  separateFloats(doc);
   dropEmptySections(doc);
   await new Promise((resolve) => setTimeout(resolve, 200));
   return frame;
