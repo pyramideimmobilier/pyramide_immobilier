@@ -413,7 +413,7 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
 
 /** "Organise une visite": the visit form of the Visites page, in the chat, with what the message gave. */
 function VisitFormCard({ draft }: { draft: NonNullable<Reply["visitForm"]> }) {
-  const [state, setState] = useState<{ done?: string; closed?: boolean; visitId?: string; message?: VisitMessageDraft & { bonDeVisiteHref?: string } }>({});
+  const [state, setState] = useState<{ done?: string; closed?: boolean; message?: VisitMessageDraft & { bonDeVisiteHref?: string } }>({});
   if (state.closed) return <p>Visite abandonnée.</p>;
   if (state.done) {
     return (
@@ -421,11 +421,9 @@ function VisitFormCard({ draft }: { draft: NonNullable<Reply["visitForm"]> }) {
         <p className="font-medium">Visite confirmée et ajoutée au planning : {state.done}</p>
         <p className="text-xs text-muted-foreground">L’agent est notifié et un suivi est ajouté au client.</p>
         {state.message && <AssistantVisitMessage draft={state.message} />}
-        {state.message?.bonDeVisiteHref && <p className="pt-2">Voulez-vous que je prépare le bon de visite pour cette visite ?</p>}
-        <div className="flex flex-wrap gap-2 pt-2">
-          {state.message?.bonDeVisiteHref && <Button asChild size="sm"><Link href={state.message.bonDeVisiteHref}>Préparer le bon de visite</Link></Button>}
-          {state.visitId && <Button asChild size="sm" variant="outline"><Link href={`/dashboard/visits/${state.visitId}`}>Voir la visite</Link></Button>}
-          <Button asChild size="sm" variant="outline"><Link href="/dashboard/schedule">Voir le planning</Link></Button>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-sm">
+          <Link className="underline underline-offset-4" href="/dashboard/schedule">Voir la visite dans mon planning</Link>
+          {state.message?.bonDeVisiteHref && <Link className="underline underline-offset-4" href={state.message.bonDeVisiteHref}>Préparer le bon de visite</Link>}
         </div>
       </div>
     );
@@ -436,8 +434,8 @@ function VisitFormCard({ draft }: { draft: NonNullable<Reply["visitForm"]> }) {
     <div className="mt-3 min-w-0 rounded-lg border bg-background p-3">
       <ScheduleVisitForm initial={draft} cancelLabel="Annuler" onCancel={() => setState({ closed: true })}
         onDone={(summary, visitId) => {
-          setState({ done: summary, visitId });
-          if (visitId) void fetchVisitClientMessage(visitId).then((result) => result.data && setState({ done: summary, visitId, message: result.data }));
+          setState({ done: summary });
+          if (visitId) void fetchVisitClientMessage(visitId).then((result) => result.data && setState({ done: summary, message: result.data }));
         }} />
     </div>
     </>
