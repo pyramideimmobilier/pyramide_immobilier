@@ -300,21 +300,8 @@ export async function confirmAssistantVisit(
   const when = formatInTimeZone(scheduledAt, tz, "dd/MM/yyyy HH:mm");
   let notice = "";
   const agentLabel = agent ? [agent.firstname, agent.lastname].filter(Boolean).join(" ") : "";
-  if (agent && persisted?.calendarEventId) {
-    try {
-      const notificationId = createHash("sha256").update(`assistant-visit:${visitId}:${agentId}`).digest("hex").slice(0, 24);
-      await Notification.updateOne({ _id: notificationId }, { $setOnInsert: {
-        recipient: agentId, type: "VISIT_SCHEDULED", title: "Nouvelle visite confirmée",
-        body: `${when} (Alger) · ${title} · ${name}`,
-        relatedEntity: { type: "VISIT", id: visitId }, read: false, link: ROUTES.SCHEDULE,
-      } }, { upsert: true, runValidators: true, setDefaultsOnInsert: true });
-      notice = say("Notification envoyée à l’agent.", "Agent notified.", "تم إشعار الوكيل.", "L’agent rah notifié.");
-    } catch (error) {
-      console.error("Failed to notify assigned visit agent", error);
-      notice = say("La notification a échoué. Relancez la confirmation pour réessayer.", "Notification failed. Repeat the confirmation to retry.", "تعذر إرسال الإشعار. أعيدي التأكيد للمحاولة مجدداً.", "La notification ma r7etch. 3awdi la confirmation.");
-      return { answer: `${name} · ${title} · ${when} (Alger) · ${agentLabel}\n${notice}`, visitContext };
-    }
-  }
+  // The agent's notification (with the bon de visite to prepare) and the client's follow-up are added by scheduleVisit.
+  if (agent && persisted?.calendarEventId) notice = say("Notification envoyée à l’agent.", "Agent notified.", "تم إشعار الوكيل.", "L’agent rah notifié.");
   if (agent && !persisted?.calendarEventId) {
     return { answer: say("La visite est enregistrée. Relancez la confirmation pour terminer l’ajout au planning et la notification.", "The visit is saved. Repeat the confirmation to finish adding it to the calendar and notifying the agent.", "تم حفظ الزيارة. أعيدي التأكيد لإضافتها إلى الجدول وإشعار الوكيل.", "La visite tsajlet. 3awdi la confirmation bach tzidiha f planning w tnotifi l’agent."), visitContext };
   }

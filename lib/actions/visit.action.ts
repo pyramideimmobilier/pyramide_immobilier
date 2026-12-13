@@ -1,7 +1,8 @@
 "use server";
 
 import { createVisitInSlot, VisitSlotConflict, withVisitSlotLock } from "@/lib/visit-slot";
-import { CalendarEvent, Visit, Listing, Client, User, FollowUp } from "@/models";
+import { CalendarEvent, Visit, Listing, Client, User, FollowUp, Notification } from "@/models";
+import { createHash } from "node:crypto";
 import { IVisit } from "@/models/visit.model";
 import { IClient } from "@/models/client.model";
 import { getUserBySessionEmail } from "../getUserBySessionEmail";
@@ -196,6 +197,8 @@ export async function scheduleVisit(
       console.error("Failed to sync visit to Google Calendar:", err);
     }
 
+    if (visitStatus === "SCHEDULED") await recordScheduledVisit(visit._id.toString());
+
     revalidatePath(ROUTES.VISITS);
     revalidatePath(ROUTES.SCHEDULE);
     revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
@@ -209,6 +212,52 @@ export async function scheduleVisit(
   } catch (error) {
     if (error instanceof VisitSlotConflict) return { success: false, error: { message: error.message }, status: 409 };
     return handleError(error) as ErrorResponse;
+  }
+}
+
+/**
+ * A visit just planned (from the app or the assistant): a follow-up on the client's record
+ * ("Visite prévue le … avec <agent> — bien <ref>") and one in-app notification to the agent,
+ * which opens the bon de visite already filled for this client, property and date. No email.
+ */
+async function recordScheduledVisit(visitId: string) {
+  try {
+    const visit = await Visit.findById(visitId)
+      .populate("client", "firstName lastName referenceCode")
+      .populate("listing", "title referenceCode")
+      .populate("agent", "firstname lastname")
+      .lean<{
+        _id: Types.ObjectId; scheduledAt: Date; externalListingRef?: string;
+        client?: { _id: Types.ObjectId; firstName?: string; lastName?: string; referenceCode?: string };
+        listing?: { _id: Types.ObjectId; title?: string; referenceCode?: string };
+        agent?: { _id: Types.ObjectId; firstname?: string; lastname?: string };
+      }>();
+    if (!visit?.client || !visit.agent) return;
+    const day = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Algiers", day: "2-digit", month: "2-digit", year: "numeric" }).format(visit.scheduledAt).replace(/\//g, "-");
+    const hour = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Algiers", hour: "2-digit", minute: "2-digit" }).format(visit.scheduledAt);
+    const agentName = [visit.agent.firstname, visit.agent.lastname].filter(Boolean).join(" ");
+    const clientName = [visit.client.firstName, visit.client.lastName].filter(Boolean).join(" ") || visit.client.referenceCode || "Client";
+    const property = visit.listing ? [visit.listing.referenceCode, visit.listing.title].filter(Boolean).join(" · ") : visit.externalListingRef || "bien externe";
+
+    await FollowUp.create({
+      client: visit.client._id, agent: visit.agent._id, listing: visit.listing?._id,
+      type: "WARM", context: "CLIENT", status: "DONE", completedAt: new Date(),
+      title: "Visite prévue",
+      note: `Visite prévue le ${day} à ${hour} avec ${agentName || "l’agent"} — bien ${property}`,
+    });
+
+    // One notification: the visit, and the bon de visite ready to prepare (client, property and visit date filled in).
+    const bonDeVisite = visit.listing
+      ? `/dashboard/documents?${new URLSearchParams({ modele: "bon-visite", client: String(visit.client._id), bien: String(visit.listing._id), visite: visitId })}`
+      : ROUTES.SCHEDULE;
+    await Notification.updateOne({ _id: createHash("sha256").update(`visit-scheduled:${visitId}:${visit.agent._id}`).digest("hex").slice(0, 24) }, { $setOnInsert: {
+      recipient: visit.agent._id, type: "VISIT_SCHEDULED",
+      title: "Nouvelle visite · préparer le bon de visite ?",
+      body: `${clientName} – ${property} – ${day} à ${hour}. Préparer le bon de visite ?`,
+      link: bonDeVisite, relatedEntity: { type: "VISIT", id: visitId }, read: false,
+    } }, { upsert: true, runValidators: true, setDefaultsOnInsert: true });
+  } catch (error) {
+    console.error("Failed to record the scheduled visit (follow-up / notification)", error);
   }
 }
 
