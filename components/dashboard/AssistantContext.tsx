@@ -2,6 +2,7 @@
 
 import type { VisitMessageDraft } from "@/lib/assistant-visit-message";
 import type { VisitProposal } from "@/lib/assistant-proposals";
+import type { VisitFormDraft } from "@/lib/assistant-visit-confirmation";
 import type { Role } from "@/constants/values";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -18,6 +19,7 @@ export type Reply = {
   creationCard?: { title: string; choices: { label: string; prompt: string }[]; fields?: { label: string; value: string }[];
     missing?: { key: string; label: string; choices?: { label: string; prompt: string }[]; placeholder?: string; prefix?: string; required?: boolean }[]; confirmPrompt?: string; cancelPrompt: string };
   proposals?: VisitProposal[];
+  visitForm?: VisitFormDraft;
   visitMessage?: VisitMessageDraft;
   groups?: { label: string; count: number; records: ResultRow[]; moreHref?: string }[];
 };

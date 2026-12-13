@@ -12,6 +12,7 @@ import { useAssistant, type Reply, type ResultRow } from "./AssistantContext";
 import { AssistantClientResult } from "./AssistantClientResult";
 import { AssistantVisitMessage } from "./AssistantVisitMessage";
 import { AssistantVisitProposal } from "./AssistantVisitProposal";
+import { ScheduleVisitForm } from "@/components/visits/ScheduleVisitDialog";
 import { formatLegacyPlurals } from "@/lib/pluralize";
 import { Input } from "@/components/ui/input";
 
@@ -147,6 +148,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
               {message.visitMessage && <AssistantVisitMessage draft={message.visitMessage} />}
               {!!message.proposals?.length && <div className="mt-3 space-y-3">{message.proposals.map((proposal) => <AssistantVisitProposal key={proposal.proposalId} proposal={proposal} />)}</div>}
               {!!message.records?.length && <ResultList records={message.records} onSend={ask} disabled={pending || loading} />}
+              {message.visitForm && index === messages.length - 1 && !sendingQuestion && <VisitFormCard draft={message.visitForm} />}
               {message.creationCard && index === messages.length - 1 && !sendingQuestion && (
                 <CreationCard card={message.creationCard} onAnswer={ask} disabled={pending || loading} />
               )}
@@ -403,6 +405,18 @@ function CreationCard({ card, onAnswer, disabled }: { card: NonNullable<Reply["c
           {!missing.length && card.confirmPrompt && <Button type="button" size="sm" disabled={disabled} onClick={() => void onAnswer(card.confirmPrompt!)}>Confirmer</Button>}
         </div>
       </form>
+    </div>
+  );
+}
+
+/** "Organise une visite": the visit form of the Visites page, in the chat, with what the message gave. */
+function VisitFormCard({ draft }: { draft: NonNullable<Reply["visitForm"]> }) {
+  const [state, setState] = useState<{ done?: string; closed?: boolean }>({});
+  if (state.closed) return <p className="mt-2 text-xs text-muted-foreground">Visite abandonnée.</p>;
+  if (state.done) return <p className="mt-2 font-medium">Visite planifiée : {state.done}</p>;
+  return (
+    <div className="mt-3 min-w-0 rounded-lg border bg-background p-3">
+      <ScheduleVisitForm initial={draft} onDone={(summary) => setState({ done: summary })} onCancel={() => setState({ closed: true })} cancelLabel="Annuler" />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import type { PipelineContext } from "@/lib/assistant-pipeline";
 import type { VisitProposal } from "@/lib/assistant-proposals";
 import type { CreationDraft } from "@/lib/assistant-creation";
 import type { VisitMessageDraft } from "@/lib/assistant-visit-message";
-import type { VisitContext } from "@/lib/assistant-visit-confirmation";
+import type { VisitContext, VisitFormDraft } from "@/lib/assistant-visit-confirmation";
 import dbConnect from "@/lib/mongoose";
 
 export type AssistantMessage = {
@@ -24,6 +24,7 @@ export type AssistantMessage = {
   moreHref?: string;
   creationCard?: { title: string; choices: { label: string; prompt: string }[]; fields?: { label: string; value: string }[];
     missing?: { key: string; label: string; choices?: { label: string; prompt: string }[]; placeholder?: string; prefix?: string; required?: boolean }[]; confirmPrompt?: string; cancelPrompt: string };
+  visitForm?: VisitFormDraft;
 };
 
 type Conversation = {
@@ -150,8 +151,8 @@ export async function readConversations(owner: string) {
     ...thread,
     title: thread.customTitle ? thread.title : compactConversationTitle(thread.title),
     pinned: Boolean(thread.pinned),
-    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard }) =>
-      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard })),
+    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm }) =>
+      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm })),
   }));
 }
 

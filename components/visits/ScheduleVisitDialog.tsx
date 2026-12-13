@@ -76,6 +76,28 @@ interface Props {
   trigger?: React.ReactNode;
 }
 
+/** What the AI assistant already understood: shown in the form, every field can still be changed. */
+export interface VisitFormInitial {
+  client?: ComboboxOption;
+  listing?: ComboboxOption;
+  /** YYYY-MM-DD and HH:mm, Algiers time as typed in the chat. */
+  date?: string;
+  time?: string;
+  external?: { agency?: string; address?: string };
+  agent?: { id: string; name: string };
+}
+
+interface FormProps {
+  prefilledClientId?: string;
+  prefilledListingId?: string;
+  prefilledClientOption?: ComboboxOption;
+  prefilledListingOption?: ComboboxOption;
+  initial?: VisitFormInitial;
+  onDone: (summary: string) => void;
+  onCancel: () => void;
+  cancelLabel?: string;
+}
+
 function mergeOption(
   options: ComboboxOption[],
   option?: ComboboxOption
@@ -113,6 +135,49 @@ export function ScheduleVisitDialog({
 }: Props) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {trigger ?? (
+          <Button>
+            <CalendarPlus className="mr-2 h-4 w-4" />
+            Planifier une visite
+          </Button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Planifier une visite</DialogTitle>
+        </DialogHeader>
+        {open && (
+          <ScheduleVisitForm
+            prefilledClientId={prefilledClientId}
+            prefilledListingId={prefilledListingId}
+            prefilledClientOption={prefilledClientOption}
+            prefilledListingOption={prefilledListingOption}
+            onDone={() => { setOpen(false); router.refresh(); }}
+            onCancel={() => setOpen(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The visit form of the Visites page, also shown in the AI assistant's chat. */
+export function ScheduleVisitForm({
+  prefilledClientId,
+  prefilledListingId,
+  prefilledClientOption,
+  prefilledListingOption,
+  initial,
+  onDone,
+  onCancel,
+  cancelLabel = "Fermer",
+}: FormProps) {
+  prefilledClientOption ??= initial?.client;
+  prefilledListingOption ??= initial?.listing;
 
   const [clientOptions, setClientOptions] = useState<ComboboxOption[]>(
     prefilledClientOption ? [prefilledClientOption] : []
@@ -180,11 +245,9 @@ export function ScheduleVisitDialog({
   );
 
   useEffect(() => {
-    if (open) {
-      searchClients("");
-      searchListings("");
-    }
-  }, [open, searchClients, searchListings]);
+    searchClients("");
+    searchListings("");
+  }, [searchClients, searchListings]);
 
   function handleClientSearch(query: string) {
     if (clientTimer.current) clearTimeout(clientTimer.current);
@@ -199,12 +262,12 @@ export function ScheduleVisitDialog({
   const form = useForm<FormValues>({
     resolver: zodResolver(scheduleVisitSchema),
     defaultValues: {
-      clientId: prefilledClientId ?? "",
-      listingId: prefilledListingId ?? "",
-      isExternalListing: false,
+      clientId: prefilledClientId ?? initial?.client?.value ?? "",
+      listingId: prefilledListingId ?? initial?.listing?.value ?? "",
+      isExternalListing: Boolean(initial?.external),
       externalListingRef: "",
-      externalProperty: { agency: "", agencyPhone: "", address: "", propertyType: "", price: "", notes: "" },
-      scheduledAt: applyTimePart(new Date(), "09:00"),
+      externalProperty: { agency: initial?.external?.agency ?? "", agencyPhone: "", address: initial?.external?.address ?? "", propertyType: "", price: "", notes: "" },
+      scheduledAt: applyTimePart(initial?.date ? new Date(`${initial.date}T12:00:00`) : new Date(), initial?.time ?? "09:00"),
       status: "SCHEDULED",
       notes: "",
     },
@@ -213,31 +276,22 @@ export function ScheduleVisitDialog({
   const isExternal = form.watch("isExternalListing");
 
   async function onSubmit(values: FormValues) {
-    const result = await scheduleVisit(values);
+    const result = await scheduleVisit(initial?.agent ? { ...values, assignedAgentId: initial.agent.id } : values);
     if (!result.success) {
       toast.error("Erreur", { description: result.error?.message });
       return;
     }
     toast.success("Visite planifiée");
+    const client = clientOptions.find((option) => option.value === values.clientId);
+    const listing = listingOptions.find((option) => option.value === values.listingId);
+    const property = values.isExternalListing
+      ? `Agence ${values.externalProperty?.agency ?? ""}${values.externalProperty?.address ? ` · ${values.externalProperty.address}` : ""}`
+      : listing ? [listing.metadata, listing.label].filter(Boolean).join(" · ") : "";
     form.reset();
-    setOpen(false);
-    router.refresh();
+    onDone([client?.label, property, format(new Date(values.scheduledAt), "dd/MM/yyyy HH:mm")].filter(Boolean).join(" · "));
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button>
-            <CalendarPlus className="mr-2 h-4 w-4" />
-            Planifier une visite
-          </Button>
-        )}
-      </DialogTrigger>
-      <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Planifier une visite</DialogTitle>
-        </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="min-w-0 space-y-4">
             {/* External listing toggle */}
@@ -401,7 +455,7 @@ export function ScheduleVisitDialog({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Date et heure</FormLabel>
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]">
+                  <div className="flex flex-wrap gap-2">
                     <Popover>
                       <PopoverTrigger asChild>
                         <FormControl>
@@ -409,7 +463,7 @@ export function ScheduleVisitDialog({
                             type="button"
                             variant="outline"
                             className={cn(
-                              "w-full justify-start text-left font-normal",
+                              "min-w-0 flex-[1_1_200px] justify-start text-left font-normal",
                               !field.value && "text-muted-foreground"
                             )}
                           >
@@ -417,7 +471,7 @@ export function ScheduleVisitDialog({
                             {field.value
                               ? format(
                                   new Date(field.value),
-                                  "EEEE dd MMM yyyy",
+                                  "EEE dd MMM yyyy",
                                   {
                                     locale: fr,
                                   }
@@ -452,7 +506,7 @@ export function ScheduleVisitDialog({
                       }
                     >
                       <FormControl>
-                        <SelectTrigger className="w-full">
+                        <SelectTrigger className="flex-[1_1_120px]">
                           <Clock className="h-4 w-4 text-muted-foreground" />
                           <SelectValue placeholder="Heure" />
                         </SelectTrigger>
@@ -487,6 +541,8 @@ export function ScheduleVisitDialog({
               )}
             />
 
+            {initial?.agent && <p className="text-sm text-muted-foreground">Agent : {initial.agent.name}</p>}
+
             {/* Notes */}
             <FormField
               control={form.control}
@@ -510,9 +566,9 @@ export function ScheduleVisitDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setOpen(false)}
+                onClick={onCancel}
               >
-                Fermer
+                {cancelLabel}
               </Button>
               <Button type="submit" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting && (
@@ -523,7 +579,5 @@ export function ScheduleVisitDialog({
             </div>
           </form>
         </Form>
-      </DialogContent>
-    </Dialog>
   );
 }
