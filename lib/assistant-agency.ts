@@ -365,6 +365,10 @@ export async function answerAgencyQuestion(question: string, history: string[], 
       interpretation: "ai" as const,
     };
   }
+  // "Organise-moi une visite" with nothing else (the chip): the empty visit form, without the model.
+  if (canUseAssistantOperations(access.role) && /^\s*(?:aide[- ]moi [àa] )?(?:organise[rz]?|planifie[rz]?)(?:[- ]moi)? une visite(?: avec un agent)?\s*[.!]*\s*$/i.test(question)) {
+    return { answer: "Complétez la visite :", visitForm: {}, visitContext: { pending: false } satisfies VisitContext, conversationTitle: titleForAssistantIntent("confirm_visit"), interpretation: "ai" as const };
+  }
   // Mandates, bons de visite and the register are answered by their own module (no pending creation draft).
   if (!draft && isDocumentQuestion(question)) {
     const documents = await answerDocumentQuestion(question, history, access);

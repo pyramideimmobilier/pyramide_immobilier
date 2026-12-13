@@ -854,7 +854,7 @@ export async function fetchVisitStats(): Promise<ActionResponse<VisitStats>> {
 }
 
 /** The confirmation message for the client of a visit just planned, ready to copy or open in WhatsApp / SMS. Nothing is sent. */
-export async function fetchVisitClientMessage(visitId: string): Promise<ActionResponse<VisitMessageDraft>> {
+export async function fetchVisitClientMessage(visitId: string): Promise<ActionResponse<VisitMessageDraft & { bonDeVisiteHref?: string }>> {
   try {
     const user = await getUserBySessionEmail();
     if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
@@ -866,14 +866,17 @@ export async function fetchVisitClientMessage(visitId: string): Promise<ActionRe
       return { success: false, error: { message: "Visite introuvable" }, status: 404 };
     }
     const [client, listing, agent] = await Promise.all([
-      Client.findById(visit.client).select("firstName phone phone2").lean<{ firstName?: string; phone?: string; phone2?: string }>(),
+      Client.findById(visit.client).select("firstName lastName phone phone2").lean<{ firstName?: string; lastName?: string; phone?: string; phone2?: string }>(),
       visit.listing ? Listing.findById(visit.listing).select("title referenceCode").lean<{ title?: string; referenceCode?: string }>() : null,
       visit.agent ? User.findById(visit.agent).select("firstname lastname phone").lean<{ firstname?: string; lastname?: string; phone?: string }>() : null,
     ]);
     const property = listing ? listing.title || listing.referenceCode || "Bien immobilier"
       : [visit.externalProperty?.propertyType, visit.externalProperty?.address].filter(Boolean).join(", ") || "Bien immobilier";
-    return { success: true, data: buildVisitMessage("confirmed", client ?? undefined, property, new Date(visit.scheduledAt),
-      agent ? { name: [agent.firstname, agent.lastname].filter(Boolean).join(" "), phone: agent.phone } : undefined) };
+    // The bon de visite is offered for our own properties (another agency's: later).
+    const { bonDeVisiteHref } = await import("../assistant-visit-confirmation");
+    const message = buildVisitMessage("confirmed", client ? { ...client, firstName: client.firstName || client.lastName } : undefined, property, new Date(visit.scheduledAt),
+      agent ? { name: [agent.firstname, agent.lastname].filter(Boolean).join(" "), phone: agent.phone } : undefined);
+    return { success: true, data: { ...message, ...(visit.listing ? { bonDeVisiteHref: await bonDeVisiteHref(String(visit.client), String(visit.listing), visitId) } : {}) } };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }
