@@ -117,6 +117,41 @@ export function shortDraftAnswer(draft: CreationDraft | undefined, question: str
 
 const noNotesReply = /^\s*(?:-\s*)?(?:(?:il\s+)?(?:n['’]?\s*)?y\s*a\s*pas\s*(?:de\s*)?notes?|pas\s*de\s*notes?|aucune?\s*notes?|rien|none|no\s*notes?|n\/?a|—|-)\s*\.?\s*$/iu;
 
+/** "Libellé" written before each value in the card's answer ("Téléphone : 0555…"); read back by cardFormValues. */
+const CARD_PREFIX: Record<string, string> = {
+  firstName: "Nom", phone: "Téléphone", phone2: "Téléphone 2", type: "Type", leadSource: "Source",
+  title: "Titre", status: "Transaction", propertyType: "Type de bien", "location.city": "Ville", "features.area": "Surface",
+  sellerPhone: "Téléphone du vendeur", sellerPhone2: "Téléphone 2 du vendeur", description: "Description",
+};
+const plainLabel = (value: string) => value.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+/** The card's single form answer: one "Libellé : valeur" per line. Undefined when the message is not one. */
+export function cardFormValues(question: string) {
+  const byLabel = new Map(Object.entries(CARD_PREFIX).map(([key, label]) => [plainLabel(label), key]));
+  const lines = question.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const values: Record<string, string> = {};
+  for (const line of lines) {
+    const match = /^([^:]{2,40}?)\s*:\s*(.+)$/.exec(line);
+    const key = match && byLabel.get(plainLabel(match[1]));
+    if (!key) return undefined;
+    values[key] = match[2].trim();
+  }
+  return lines.length ? values : undefined;
+}
+/** Turns the card's values into creation fields: "Acheteur" → BUYER, "Appel" → DIRECT_CALL, "120" → 120 m²… */
+export function cardFormPatch(values: Record<string, string>) {
+  const patch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "type") patch.type = clientTypeFrom(value) ?? value;
+    else if (key === "leadSource") { patch.leadSource = leadSourceFrom(value) ?? "OTHER"; patch.leadSourceEvidence = value; if (!leadSourceFrom(value)) patch.leadSourceDetails = value; }
+    else if (key === "firstName") { const [first, ...rest] = value.split(/\s+/); patch.firstName = first; if (rest.length) patch.lastName = rest.join(" "); }
+    else if (key === "status") patch.status = /loc/i.test(value) ? "En Location" : "En Vente";
+    else if (key === "location.city") patch.location = { ...(patch.location as object), city: value };
+    else if (key === "features.area") patch.features = { ...(patch.features as object), area: Number(value.replace(",", ".").replace(/[^\d.]/g, "")) };
+    else patch[key] = value;
+  }
+  return patch;
+}
+
 const clientTypeLabels: Record<string, string> = { BUYER: "Acheteur", SELLER: "Vendeur", RENTER: "Locataire", INVESTOR: "Investisseur", INTERMEDIARY: "Intermédiaire" };
 const leadSourceLabels: Record<string, string> = { TIKTOK: "TikTok", FACEBOOK: "Facebook", INSTAGRAM: "Instagram", OUEDKNISS: "Ouedkniss", REFERRAL: "Recommandation", DIRECT_CALL: "Appel", WALK_IN: "Passage à l’agence", WEBSITE: "Site web", OTHER: "Autre", UNKNOWN: "Inconnue" };
 function clientSummary(data: Record<string, unknown>) {
@@ -232,16 +267,17 @@ export async function createFromAssistant(
     // Quick answers shown as buttons on the creation card.
     creationCard: {
       title: intent === "create_client" ? "Nouveau client" : intent === "create_listing" ? "Nouveau bien" : "Nouvelle résidence",
-      choices: intent === "create_client" && paths.includes("type")
-        ? [["Acheteur", "Acheteur"], ["Vendeur", "Vendeur"], ["Locataire", "Locataire"], ["Investisseur", "Investisseur"]].map(([label, prompt]) => ({ label, prompt }))
-        : [],
+      choices: [],
       // Each missing field right in the card: buttons for a fixed list, a small input otherwise.
-      missing: [...new Set(paths)].filter((path) => !(intent === "create_client" && path === "type")).map((path) => ({
-        key: path,
-        label: (labels[path]?.[0] ?? path).replace(/\s*\(.*\)$/, ""),
-        ...(path === "leadSource" ? { choices: ["Appel", "Passage à l’agence", "Facebook", "Instagram", "TikTok", "Ouedkniss", "Recommandation", "Site web"].map((label) => ({ label, prompt: label })) }
-          : { placeholder: labels[path]?.[0]?.replace(/\s*\(.*\)$/, "") ?? path, prefix: (labels[path]?.[0] ?? path).replace(/\s*\(.*\)$/, "") }),
-      })),
+      // Every missing field at once, in one form with a single Valider: buttons for a fixed list, an input otherwise.
+      missing: [...new Set(paths)].map((path) => {
+        const label = (labels[path]?.[0] ?? path).replace(/\s*\(.*\)$/, "");
+        const field = { key: path, label: label.charAt(0).toLocaleUpperCase() + label.slice(1), prefix: CARD_PREFIX[path] ?? label, required: true };
+        if (path === "type") return { ...field, choices: ["Acheteur", "Vendeur", "Locataire", "Investisseur"].map((choice) => ({ label: choice, prompt: choice })) };
+        if (path === "leadSource") return { ...field, choices: ["Appel", "Passage à l’agence", "Facebook", "Instagram", "TikTok", "Ouedkniss", "Recommandation", "Site web"].map((choice) => ({ label: choice, prompt: choice })) };
+        if (path === "status") return { ...field, choices: ["Vente", "Location"].map((choice) => ({ label: choice, prompt: choice })) };
+        return { ...field, placeholder: label };
+      }),
       // What is already collected, so the card is never empty and nothing is asked twice.
       fields: intent === "create_client" ? clientSummary(data) : [],
       cancelPrompt: "Annule cette création",
