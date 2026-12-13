@@ -85,7 +85,53 @@ function clientTypeFrom(value: unknown) {
   if (clientTypes.includes(upper)) return upper;
   return clientTypeWords.find(([pattern]) => pattern.test(value))?.[1];
 }
+// Lead sources as agents write them (any case, with or without accents), for short answers like "appel".
+const leadSourceWords: [RegExp, string][] = [
+  [/tik\s*tok|تيك\s*توك/u, "TIKTOK"],
+  [/\bfb\b|face\s*book|فيسبوك|فايسبوك/u, "FACEBOOK"],
+  [/\binsta(?:gram)?\b|انستغرام|إنستغرام|انستا/u, "INSTAGRAM"],
+  [/oued\s*k(?:i|e)?ss?|ouedk|واد\s*كنيس/u, "OUEDKNISS"],
+  [/recommand|recommend|referr?al|bouche\s*a\s*oreille|ami\b|un\s+proche|توصية/u, "REFERRAL"],
+  [/appel|telephon|\btel\b|phone|call|a\s+appele|اتصال|تيليفون|عيط/u, "DIRECT_CALL"],
+  [/passage|walk[\s-]*in|(?:venu|passe|vient)\s+(?:a|à)\s+l.?agence|sur\s+place|a\s+l.?agence|زيارة|جا\s+للوكالة/u, "WALK_IN"],
+  [/site(?:\s*web)?\b|website|internet|الموقع/u, "WEBSITE"],
+  [/\b(?:je\s+)?(?:ne\s+)?sais\s+pas\b|inconnu|unknown|ma\s*n3arfch|لا\s*أعرف/u, "UNKNOWN"],
+];
+const plainText = (value: string) => value.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export function leadSourceFrom(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const text = plainText(value);
+  return leadSourceWords.find(([pattern]) => pattern.test(text))?.[1];
+}
+
+/**
+ * A short answer to the field the assistant just asked for ("Acheteur", "appel", "passage à l'agence"):
+ * it continues the pending client draft without asking the model, so the draft is never lost.
+ */
+export function shortDraftAnswer(draft: CreationDraft | undefined, question: string) {
+  if (draft?.intent !== "create_client" || question.trim().length > 40 || explicitPhoneIn(question)) return false;
+  const words = plainText(question).replace(/[^\p{L}\p{N}\s'’-]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 5) return false;
+  return Boolean((!draft.data.type && clientTypeFrom(question)) || (!draft.data.leadSource && leadSourceFrom(question)));
+}
+
 const noNotesReply = /^\s*(?:-\s*)?(?:(?:il\s+)?(?:n['’]?\s*)?y\s*a\s*pas\s*(?:de\s*)?notes?|pas\s*de\s*notes?|aucune?\s*notes?|rien|none|no\s*notes?|n\/?a|—|-)\s*\.?\s*$/iu;
+
+const clientTypeLabels: Record<string, string> = { BUYER: "Acheteur", SELLER: "Vendeur", RENTER: "Locataire", INVESTOR: "Investisseur", INTERMEDIARY: "Intermédiaire" };
+const leadSourceLabels: Record<string, string> = { TIKTOK: "TikTok", FACEBOOK: "Facebook", INSTAGRAM: "Instagram", OUEDKNISS: "Ouedkniss", REFERRAL: "Recommandation", DIRECT_CALL: "Appel", WALK_IN: "Passage à l’agence", WEBSITE: "Site web", OTHER: "Autre", UNKNOWN: "Inconnue" };
+function clientSummary(data: Record<string, unknown>) {
+  const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+  const amount = (value: unknown) => (typeof value === "number" ? `${new Intl.NumberFormat("fr-DZ").format(value)} ${text(data.priceCurrency) || "DZD"}` : "");
+  return [
+    ["Nom", [text(data.firstName), text(data.lastName)].filter(Boolean).join(" ")],
+    ["Téléphone", text(data.phone)],
+    ["Type", clientTypeLabels[text(data.type)] ?? ""],
+    ["Source", leadSourceLabels[text(data.leadSource)] ?? ""],
+    ["Bien recherché", [text(data.wantedPropertyType), data.rooms ? `${text(data.rooms)} pièces` : ""].filter(Boolean).join(" · ")],
+    ["Zone", [text(data.preferredLocation), text(data.city)].filter(Boolean).join(" · ")],
+    ["Budget", [amount(data.budgetMin), amount(data.budgetMax)].filter(Boolean).join(" – ")],
+  ].filter(([, value]) => value).map(([label, value]) => ({ label, value }));
+}
 
 export async function createFromAssistant(
   scope: AssistantScope,
@@ -131,6 +177,11 @@ export async function createFromAssistant(
     // Type: accept "acheteur", "buyer"… and fall back to the user's own words when the model missed it.
     const type = clientTypeFrom(patch.type) ?? (previous?.intent === intent && !saved.type ? clientTypeFrom(question) : undefined);
     if (type) patch.type = type; else delete patch.type;
+    // Lead source: the model may skip it on a one-word reply ("appel"); read it from the user's words while it is missing.
+    if (patch.leadSource === undefined && !saved.leadSource) {
+      const source = leadSourceFrom(question);
+      if (source) patch.leadSource = source;
+    }
     // Notes are optional: join list answers, and treat "pas de note" / "none" as no notes.
     if (Array.isArray(patch.extraNotes)) patch.extraNotes = patch.extraNotes.filter((item) => typeof item === "string").map((item) => `- ${item.replace(/^\s*-\s*/, "")}`).join("\n");
     if (typeof patch.extraNotes !== "string" || !patch.extraNotes.trim() || noNotesReply.test(patch.extraNotes)) delete patch.extraNotes;
@@ -184,6 +235,15 @@ export async function createFromAssistant(
       choices: intent === "create_client" && paths.includes("type")
         ? [["Acheteur", "Acheteur"], ["Vendeur", "Vendeur"], ["Locataire", "Locataire"], ["Investisseur", "Investisseur"]].map(([label, prompt]) => ({ label, prompt }))
         : [],
+      // Each missing field right in the card: buttons for a fixed list, a small input otherwise.
+      missing: [...new Set(paths)].filter((path) => !(intent === "create_client" && path === "type")).map((path) => ({
+        key: path,
+        label: (labels[path]?.[0] ?? path).replace(/\s*\(.*\)$/, ""),
+        ...(path === "leadSource" ? { choices: ["Appel", "Passage à l’agence", "Facebook", "Instagram", "TikTok", "Ouedkniss", "Recommandation", "Site web"].map((label) => ({ label, prompt: label })) }
+          : { placeholder: labels[path]?.[0]?.replace(/\s*\(.*\)$/, "") ?? path, prefix: (labels[path]?.[0] ?? path).replace(/\s*\(.*\)$/, "") }),
+      })),
+      // What is already collected, so the card is never empty and nothing is asked twice.
+      fields: intent === "create_client" ? clientSummary(data) : [],
       cancelPrompt: "Annule cette création",
     },
   });
