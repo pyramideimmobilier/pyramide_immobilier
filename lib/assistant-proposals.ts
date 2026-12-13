@@ -13,6 +13,9 @@ export const proposalInput = z.object({
   listing: z.string().trim().min(1).max(120).nullish(),
   city: z.string().trim().min(1).max(80).nullish(),
   propertyType: z.string().trim().min(1).max(60).nullish(),
+  /** Several property types asked as alternatives ("un appartement ou un local"). */
+  propertyTypes: z.array(z.string().trim().min(1).max(60)).max(6).nullish(),
+  rooms: z.number().int().min(1).max(20).nullish(),
   maxPrice: z.number().positive().max(1e12).nullish(),
   transaction: z.enum(["sale", "rent"]).nullish(),
   slot: z.string().trim().min(1).max(100).nullish(),
@@ -54,6 +57,71 @@ function safePhoto(url: string) {
   return /^\/(?![\/\\])/.test(url) || /^https:\/\//i.test(url);
 }
 
+const LOCAL_TYPES = ["Local Commercial", "Commercial"];
+
+/** Validated, available properties matching the criteria typed by the user, without any client. */
+async function searchByCriteria(
+  scope: AssistantScope,
+  options: z.infer<typeof proposalInput> | null | undefined,
+  say: (fr: string, en: string, ar: string, darija: string) => string,
+) {
+  const asked = [...(options?.propertyTypes ?? []), ...(options?.propertyType ? [options.propertyType] : [])];
+  const types = [...new Set(asked.flatMap((type) => LOCAL_TYPES.includes(type) ? LOCAL_TYPES : [type]))];
+  const city = options?.city ?? undefined;
+  const price = options?.maxPrice ?? undefined;
+  const transaction = options?.transaction ?? undefined;
+  const rooms = options?.rooms ?? undefined;
+  if (!types.length && !city && !price && !transaction && !rooms) {
+    return { answer: say("Quels critères ? Précisez le type de bien, le secteur ou le budget, ou le client concerné.", "Which criteria? Give the property type, area or budget, or the client.", "ما هي المعايير؟ حدد نوع العقار أو المنطقة أو الميزانية أو الزبون.", "Wach les critères ? 3tini type ta3 bien, secteur wela budget, wela l’client.") };
+  }
+  const filters = [
+    availableForMatching(scope),
+    ...(types.length ? [{ propertyType: { $in: types } }] : []),
+    ...(city ? [{ $or: [{ "location.city": new RegExp(`^${literal(city)}$`, "i") }, { "location.district": new RegExp(`^${literal(city)}$`, "i") }] }] : []),
+    ...(typeof price === "number" ? [{ price: { $lte: price } }] : []),
+    ...(transaction ? [{ status: transaction === "sale" ? "En Vente" : "En Location" }] : []),
+    ...(rooms ? [{ $or: [{ "features.roomCount": rooms }, { "features.roomCount": null, "features.bedrooms": rooms }] }] : []),
+  ];
+  const [listings, total] = await Promise.all([
+    Listing.find({ $and: filters }).collation(assistantNameCollation)
+      .select("title referenceCode price status location.city location.district features.area features.etage images")
+      .sort({ createdAt: -1, _id: 1 }).limit(5).lean(),
+    Listing.countDocuments({ $and: filters }),
+  ]);
+  if (!listings.length) return { answer: say("Aucun bien disponible ne correspond à ces critères.", "No available property matches these criteria.", "لا يوجد عقار متاح يطابق هذه المعايير.", "Ma kayen hata bien disponible ymatchi had les critères.") };
+  const query = new URLSearchParams({
+    ...(types.length === 1 ? { propertyType: types[0] } : {}),
+    ...(city ? { city } : {}),
+    ...(typeof price === "number" ? { maxPrice: String(price) } : {}),
+    ...(transaction ? { status: transaction === "sale" ? "En Vente" : "En Location" } : {}),
+  });
+  return {
+    answer: say(
+      `${total} ${pluralize(total, "bien")} ${pluralize(total, "disponible")} pour ces critères${total > listings.length ? ` ; voici les ${listings.length} plus récents` : ""}. Envoyer à un client : dites-moi son nom.`,
+      `${total} available ${total > 1 ? "properties" : "property"} for these criteria. To send one to a client, tell me the client's name.`,
+      `${total} عقار متاح لهذه المعايير. لإرسال عقار إلى زبون، اذكر اسمه.`,
+      `${total} ${pluralize(total, "bien")} ${pluralize(total, "disponible")} b had les critères. Bach teb3ato l’client, 3tini esmou.`,
+    ),
+    ...(total > listings.length ? { moreHref: `/dashboard/listings${query.size ? `?${query}` : ""}` } : {}),
+    records: listings.map((listing) => ({
+      kind: "listing" as const,
+      reference: listing.referenceCode,
+      price: priceText(listing.price),
+      image: (listing.images ?? []).map((item: string | { url: string; isPublic?: boolean }) => typeof item === "string" ? item : item.isPublic === true ? item.url : null)
+        .find((url: string | null): url is string => !!url && safePhoto(url)),
+      subtitle: [
+        listing.referenceCode ? `Réf. ${listing.referenceCode}` : undefined,
+        typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined,
+        typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined,
+        listing.location?.district || listing.location?.city,
+        listing.status,
+      ].filter(Boolean).join(" · "),
+      label: listing.title || listing.referenceCode || "Bien immobilier",
+      href: `/dashboard/listings/${listing._id}`,
+    })),
+  };
+}
+
 export async function prepareVisitProposals(
   scope: AssistantScope,
   identity: string | null | undefined,
@@ -64,7 +132,9 @@ export async function prepareVisitProposals(
   if (matchOnly ? !canReadAssistantSource(scope, "clients") : !canPrepareVisitProposals(scope)) {
     return { answer: say("Cette action n’est pas accessible avec votre profil.", "This action is unavailable for your profile.", "هذا الإجراء غير متاح لملفك.", "Had l’action machi disponible f profil ta3ek.") };
   }
-  if (!identity && !clientId) {
+  // Proposals from criteria alone ("un appartement ou un local jusqu’à 3 milliards"): no registered client needed.
+  if (!identity && !clientId && matchOnly) return searchByCriteria(scope, options, say);
+  if (!identity && !clientId && !matchOnly) {
     return { answer: say("Pour quel client ? Indiquez son nom, sa référence CRM ou son numéro.", "Which client? Enter their name, CRM reference or telephone number.", "لأي زبون؟ اكتب اسمه أو مرجعه أو رقم هاتفه.", "Pour quel client ? 3tini esmou, référence CRM wela numéro ta3ou.") };
   }
 
