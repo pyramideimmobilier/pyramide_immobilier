@@ -25,6 +25,8 @@ export function canReadAssistantSource(scope: AssistantScope, source: string) {
 }
 
 export const agencyListingsVisibility = { isValidated: true, validationStatus: "VALIDATED" };
+/** Lists and counts of the catalogue also show approved properties (photo visit pending); proposals keep only validated ones. */
+export const agencyListingsCatalogue = { isValidated: true, validationStatus: { $in: ["APPROVED", "VALIDATED"] } };
 
 export const availableAgencyListings = {
   archived: { $ne: true },

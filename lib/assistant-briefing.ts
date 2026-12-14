@@ -3,7 +3,7 @@ import { followUpWindowStart } from "@/lib/assistant-followup-window";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { Client, FollowUp, Listing, Negotiation, Task, Visit } from "@/models";
 
-import { agencyListingsVisibility, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
+import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 
 const timeZone = "Africa/Algiers";
 
@@ -20,7 +20,7 @@ export async function readAssistantBriefing(scope: AssistantScope, now = new Dat
   const clientScope = all ? {} : scope.role === "ASSISTANT"
     ? { $or: [{ assignedAgent: scope.userId }, { createdBy: scope.userId }] }
     : { assignedAgent: scope.userId };
-  const listingScope = scope.role === "VIEWER" || scope.role === "ASSISTANT" ? { ...agencyListingsVisibility, archived: { $ne: true } } : own;
+  const listingScope = scope.role === "VIEWER" || scope.role === "ASSISTANT" ? { ...agencyListingsCatalogue, archived: { $ne: true } } : own;
   const [clients, listings, visits, negotiations, hotClients, scheduledVisits, completedVisits, cancelledVisits] = await Promise.all([
     canReadAssistantSource(scope, "clients") ? Client.countDocuments({ createdAt, ...clientScope }) : null,
     Listing.countDocuments({ createdAt, ...listingScope }),

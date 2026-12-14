@@ -24,7 +24,7 @@ import { VISIT_SLOT_MS } from "@/lib/visit-slot";
 import { z } from "zod";
 import { Client, DailyReport, FollowUp, Listing, Negotiation, Task, User, Visit } from "@/models";
 
-import { agencyListingsVisibility, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
+import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
 
@@ -697,7 +697,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   }
 
   if (plan.intent === "listings") {
-    const filter = { archived: { $ne: true }, ...(catalogue ? agencyListingsVisibility : agentFilter), ...dateFilter("createdAt"), ...state(["En Vente", "En Location", "Vendu", "Loué", "Retiré"]),
+    const filter = { archived: { $ne: true }, ...(catalogue ? agencyListingsCatalogue : agentFilter), ...dateFilter("createdAt"), ...state(["En Vente", "En Location", "Vendu", "Loué", "Retiré"]),
       $and: [
         ...(plan.city ? [{ $or: [{ "location.city": literal(plan.city) }, { "location.district": literal(plan.city) }] }] : []),
         ...(plan.listingQuery ? [{ $or: [{ title: literal(plan.listingQuery) }, { referenceCode: plan.listingQuery }] }] : []),
