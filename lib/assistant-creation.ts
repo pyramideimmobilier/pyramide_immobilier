@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import ROUTES from "@/constants/routes";
 import { canUseAssistantOperations, isElevatedRole, PROPERTY_TYPES, UNIT_TYPES } from "@/constants/values";
-import { createClient } from "@/lib/actions/client.action";
+import { checkClientPhone, createClient } from "@/lib/actions/client.action";
+import { Client } from "@/models";
+import { clientSearchSummary } from "@/lib/assistant-proposals";
 import { createListing } from "@/lib/actions/listings.action";
 import { createResidence } from "@/lib/actions/residence.action";
 import { explicitPhoneIn } from "@/lib/assistant-client-lookup";
-import type { AssistantScope } from "@/lib/assistant-access";
+import { isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { normalizePhoneKey } from "@/lib/phone";
 import { clientSchema } from "@/lib/validators/client";
 import { listingCreateSchema } from "@/lib/validators/listing";
@@ -108,6 +110,23 @@ export function leadSourceFrom(value: unknown) {
  * A short answer to the field the assistant just asked for ("Acheteur", "appel", "passage à l'agence"):
  * it continues the pending client draft without asking the model, so the draft is never lost.
  */
+/**
+ * The phone already belongs to a client: drop the pending draft (so the next questions are answered
+ * normally) and make that client the current one, with what he already searches when the user may see it.
+ */
+async function duplicateClient(scope: AssistantScope, phone: string, message?: string) {
+  const answer = message || "Ce numéro est déjà enregistré.";
+  const found = await checkClientPhone(phone);
+  const id = found.success ? found.data?.id : undefined;
+  if (!id) return { answer, creationContext: null };
+  const client = await Client.findOne({ _id: id, ...(isAgencyScope(scope) ? {} : { $or: [{ assignedAgent: scope.userId }, { createdBy: scope.userId }] }) })
+    .select("wantedPropertyType rooms budgetMin budgetMax priceCurrency preferredLocation city").lean<{
+      wantedPropertyType?: string; rooms?: number; budgetMin?: number; budgetMax?: number; priceCurrency?: string; preferredLocation?: string; city?: string }>();
+  if (!client) return { answer, creationContext: null };
+  const search = clientSearchSummary(client);
+  return { answer: search ? `${answer}\nIl cherche déjà : ${search}.` : answer, creationContext: null, clientContextId: id };
+}
+
 export function shortDraftAnswer(draft: CreationDraft | undefined, question: string) {
   if (draft?.intent !== "create_client" || question.trim().length > 40 || explicitPhoneIn(question)) return false;
   const words = plainText(question).replace(/[^\p{L}\p{N}\s'’-]/gu, " ").trim().split(/\s+/).filter(Boolean);
@@ -306,6 +325,7 @@ export async function createFromAssistant(
     const paths = parsed.success ? [] : parsed.error.issues.map((issue) => String(issue.path[0]));
     if (paths.length || !parsed.success) return missing(paths);
     const result = await createClient(parsed.data);
+    if (result.status === 409) return duplicateClient(scope, parsed.data.phone, result.error?.message);
     if (!result.success || !result.data) return failure(result.error?.message);
     const client = result.data;
     return {

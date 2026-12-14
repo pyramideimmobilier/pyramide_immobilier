@@ -49,6 +49,14 @@ const availableForMatching = (_scope: AssistantScope) => ({
 });
 const priceText = (price?: number | null) => typeof price === "number" && price > 0 ? `${new Intl.NumberFormat("fr-DZ").format(price)} DA` : undefined;
 
+/** What a client searches, in one line: "Appartement · F2 · Bir El Djir · jusqu’à 60 000 DA". */
+export function clientSearchSummary(client: { wantedPropertyType?: string; rooms?: number; budgetMin?: number; budgetMax?: number; priceCurrency?: string; preferredLocation?: string; city?: string }) {
+  const amount = (value?: number) => typeof value === "number" && value > 0 ? `${new Intl.NumberFormat("fr-DZ").format(value)} ${client.priceCurrency && client.priceCurrency !== "DZD" ? client.priceCurrency : "DA"}` : undefined;
+  const budget = amount(client.budgetMin) && amount(client.budgetMax) ? `${amount(client.budgetMin)} à ${amount(client.budgetMax)}`
+    : amount(client.budgetMax) ? `jusqu’à ${amount(client.budgetMax)}` : amount(client.budgetMin) ? `à partir de ${amount(client.budgetMin)}` : undefined;
+  return [client.wantedPropertyType, client.rooms ? `F${client.rooms}` : undefined, client.preferredLocation || client.city, budget].filter(Boolean).join(" · ");
+}
+
 export function canPrepareVisitProposals(scope: AssistantScope) {
   return canUseAssistantOperations(scope.role);
 }
@@ -193,8 +201,11 @@ export async function prepareVisitProposals(
   const listings = await Listing.find({ $and: filters }).collation(assistantNameCollation)
     .select("title referenceCode price status location.city location.district features.area features.etage features.roomCount images isPublished")
     .sort({ createdAt: -1, _id: 1 }).limit(3).lean();
+  // "Que cherche RENT-00001 ?": the answer starts with what the client searches.
+  const searches = matchOnly ? clientSearchSummary(client as Parameters<typeof clientSearchSummary>[0]) : "";
+  const searchLine = searches && language === "fr" ? `${clientLabel} cherche : ${searches}.\n` : "";
   if (!listings.length) return {
-    answer: say("Aucun bien disponible ne correspond aux critères renseignés.", "No available property matches the recorded criteria.", "لا يوجد عقار متاح يطابق المعايير المسجلة.", "Ma kayen hata bien disponible ymatchi les critères."),
+    answer: searchLine + say("Aucun bien disponible ne correspond aux critères renseignés.", "No available property matches the recorded criteria.", "لا يوجد عقار متاح يطابق المعايير المسجلة.", "Ma kayen hata bien disponible ymatchi les critères."),
     clientContextId,
   };
 
@@ -205,7 +216,7 @@ export async function prepareVisitProposals(
     return {
       clientContextId,
       visitContext: { clientId: clientContextId, listingId: listings.length === 1 ? String(listings[0]._id) : undefined, pending: false, choices: listings.map((item) => ({ listingId: String(item._id), title: item.title, reference: item.referenceCode })) },
-      answer: say(
+      answer: searchLine + say(
         `Voici ${listings.length} ${pluralize(listings.length, "bien")} ${pluralize(listings.length, "disponible")} pour ${clientLabel} selon les critères de recherche.`,
         `Here are ${listings.length} available property results for ${clientLabel} based on the search criteria.`,
         `هذه نتائج البحث المتاحة لـ ${clientLabel}: ${listings.length}.`,
