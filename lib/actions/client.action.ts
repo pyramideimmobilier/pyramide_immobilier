@@ -284,6 +284,14 @@ export async function createClient(
   }
 }
 
+// Clients listed for an agent (a manager in his agent profile too): the clients assigned to him, and the
+// ones he created that are not assigned to anyone yet. A client he created and dispatched to another agent
+// is that agent's. Assistants keep every client they created.
+function ownClients(user: { _id: unknown; role: string }): FilterQuery<IClient>[] {
+  if (user.role === "ASSISTANT") return [{ assignedAgent: user._id }, { createdBy: user._id }];
+  return [{ assignedAgent: user._id }, { createdBy: user._id, assignedAgent: null }];
+}
+
 export async function fetchClients(
   params: ClientFilters = {}
 ): Promise<ActionResponse<{ clients: Client[]; total: number }>> {
@@ -339,12 +347,7 @@ export async function fetchClients(
 
     // Role-based filtering: AGENT only sees their own clients
     const isAdmin = isElevatedRole(user.data.role);
-    if (!isAdmin) {
-      filter.$or = [
-        { assignedAgent: user.data._id },
-        { createdBy: user.data._id },
-      ];
-    }
+    if (!isAdmin) filter.$or = ownClients(user.data);
 
     if (type === "INTERMEDIARY") {
       filter.profileKind = "BROKER";
@@ -1791,12 +1794,7 @@ export async function fetchClientPipelineCounts(): Promise<
       type: { $ne: "SELLER" },
     };
 
-    if (!isElevatedRole(user.data.role)) {
-      baseFilter.$or = [
-        { assignedAgent: user.data._id },
-        { createdBy: user.data._id },
-      ];
-    }
+    if (!isElevatedRole(user.data.role)) baseFilter.$or = ownClients(user.data);
 
     const [
       total,
