@@ -366,6 +366,8 @@ export async function generateDocument(
       const words = typeof data.paymentAmount === "string" ? amountInWords(data.paymentAmount) : undefined;
       if (words) templateData.AMOUNT_WORDS = ` ${words} `;
     }
+    // Bon de visite: the visitor of the table is the client who signs above.
+    if (template.id === "bon-visite" && "VISIT_VISITOR" in templateData) templateData.VISIT_VISITOR = templateData.CLIENT_FULLNAME ?? "";
     // Bon de visite: rows 2 to 4 of the table repeat the date and the visitor for each extra property.
     for (const n of [2, 3, 4]) {
       if (!(`VISIT_DESIGNATION_${n}` in templateData)) continue;

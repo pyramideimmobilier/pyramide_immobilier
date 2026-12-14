@@ -208,6 +208,12 @@ export function DocumentGenerationForm({
   // Bon de visite: one visit can cover up to 4 properties (rows of the table). Rows 2 to 4 are added on demand;
   // each keeps the property chosen for it ("" when its designation is typed by hand).
   const isVisit = template.id === "bon-visite";
+  // Designation column of the bon de visite: "L-0000086 · Appartement F3 · Gambetta".
+  const visitDesignation = (l: Listing) => [
+    l.referenceCode,
+    `${l.propertyTypeCustom || l.propertyType || ""}${l.features?.roomCount ? ` ${l.features.layoutNotation || "F"}${l.features.roomCount}` : ""}`.trim(),
+    l.location?.district || l.location?.city,
+  ].filter(Boolean).join(" · ");
   const [extraListings, setExtraListings] = useState<string[]>([]);
   const extraKey = (index: number) => `propertyDesignationVisit${index + 2}`;
 
@@ -216,8 +222,7 @@ export function DocumentGenerationForm({
     if (!listing?.referenceCode) return undefined;
     const result = await fetchListingByReferenceCode(listing.referenceCode);
     if (!result.success || !result.data) return undefined;
-    const l = result.data;
-    return [l.title, l.features?.area ? `${l.features.area} m²` : "", typeof l.features?.etage === "number" ? `étage ${l.features.etage}` : ""].filter(Boolean).join(" · ");
+    return visitDesignation(result.data);
   };
   const selectExtra = async (index: number, listingId: string) => {
     setExtraListings((rows) => rows.map((id, i) => (i === index ? listingId : id)));
@@ -251,7 +256,7 @@ export function DocumentGenerationForm({
       propertyNature: `${l.propertyTypeCustom || l.propertyType || ""}${rooms}`.trim(),
       propertyLocation: [l.location?.address, l.location?.district, l.location?.city].filter(Boolean).join(", "),
       propertyDesignation: designation,
-      propertyDesignationVisit: designation,
+      propertyDesignationVisit: visitDesignation(l),
       propertyPrice: price,
       mandateNumber: l.mandateNumber,
     });
