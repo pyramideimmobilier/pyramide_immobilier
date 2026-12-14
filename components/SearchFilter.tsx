@@ -5,13 +5,6 @@ import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Slider } from "./ui/slider";
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "./ui/select";
-import {
   BadgeQuestionMark,
   BedDouble,
   Building,
@@ -19,6 +12,7 @@ import {
   ChevronDown,
   SlidersHorizontal,
   House,
+  KeyRound,
   LandPlot,
   Layers,
   RotateCcw,
@@ -31,6 +25,7 @@ import {
 import { PROPERTY_TYPES } from "@/constants/values";
 import { cn, formatPriceAlgeria } from "@/lib/utils";
 import { Input } from "./ui/input";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 const RENT_PRICE_RANGE_MIN = 30000;
 const RENT_PRICE_RANGE_MAX = 500000;
@@ -141,6 +136,9 @@ export default function SearchFilter() {
     ),
   ]);
 
+  const isRentStatus = status === "En Location";
+  const isSaleStatus = status === "En Vente";
+
   /* ---------------- Submit ---------------- */
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,15 +151,17 @@ export default function SearchFilter() {
     if (propertyType) params.set("propertyType", propertyType);
 
     if (
-      rentPriceRange[0] !== RENT_PRICE_RANGE_DEFAULT[0] ||
-      rentPriceRange[1] !== RENT_PRICE_RANGE_DEFAULT[1]
+      isRentStatus &&
+      (rentPriceRange[0] !== RENT_PRICE_RANGE_DEFAULT[0] ||
+        rentPriceRange[1] !== RENT_PRICE_RANGE_DEFAULT[1])
     ) {
       params.set("rentMinPrice", String(rentPriceRange[0]));
       params.set("rentMaxPrice", String(rentPriceRange[1]));
     }
     if (
-      salePriceRange[0] !== SALE_PRICE_RANGE_DEFAULT[0] ||
-      salePriceRange[1] !== SALE_PRICE_RANGE_DEFAULT[1]
+      isSaleStatus &&
+      (salePriceRange[0] !== SALE_PRICE_RANGE_DEFAULT[0] ||
+        salePriceRange[1] !== SALE_PRICE_RANGE_DEFAULT[1])
     ) {
       params.set("saleMinPrice", String(salePriceRange[0]));
       params.set("saleMaxPrice", String(salePriceRange[1]));
@@ -184,12 +184,14 @@ export default function SearchFilter() {
 
   const activeFilterCount =
     [bedrooms, status, propertyType].filter(Boolean).length +
+    (isRentStatus &&
     (rentPriceRange[0] !== RENT_PRICE_RANGE_DEFAULT[0] ||
-    rentPriceRange[1] !== RENT_PRICE_RANGE_DEFAULT[1]
+      rentPriceRange[1] !== RENT_PRICE_RANGE_DEFAULT[1])
       ? 1
       : 0) +
+    (isSaleStatus &&
     (salePriceRange[0] !== SALE_PRICE_RANGE_DEFAULT[0] ||
-    salePriceRange[1] !== SALE_PRICE_RANGE_DEFAULT[1]
+      salePriceRange[1] !== SALE_PRICE_RANGE_DEFAULT[1])
       ? 1
       : 0);
 
@@ -274,16 +276,32 @@ export default function SearchFilter() {
                 );
               })}
             </div>
+            <ToggleGroup
+              type="single"
+              value={status}
+              onValueChange={setStatus}
+              aria-label="Type de transaction"
+              variant="outline"
+              className="h-10 w-full rounded-full! border bg-muted/40 p-1 shadow-none sm:w-auto"
+            >
+              <ToggleGroupItem
+                value="En Vente"
+                aria-label="À vendre"
+                className="h-8 rounded-full! border-0 px-4 text-muted-foreground data-[state=on]:bg-blue-600 data-[state=on]:text-white data-[state=on]:shadow-sm sm:min-w-32"
+              >
+                <House className="size-3.5" />
+                À vendre
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="En Location"
+                aria-label="À louer"
+                className="h-8 rounded-full! border-0 px-4 text-muted-foreground data-[state=on]:bg-blue-600 data-[state=on]:text-white data-[state=on]:shadow-sm sm:min-w-32"
+              >
+                <KeyRound className="size-3.5" />
+                À louer
+              </ToggleGroupItem>
+            </ToggleGroup>
             <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="w-full sm:w-[180px]">
-                  <SelectValue placeholder="Statut" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="En Vente">À vendre</SelectItem>
-                  <SelectItem value="En Location">À louer</SelectItem>
-                </SelectContent>
-              </Select>
               <div className="flex min-w-0 flex-1 flex-wrap gap-2">
                 {BEDROOM_OPTIONS.map((option) => {
                   const isSelected = bedrooms === option.value;
@@ -311,8 +329,8 @@ export default function SearchFilter() {
                 })}
               </div>
             </div>
-            <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-              {/* Sale price */}
+            {/* Sale price */}
+            {isSaleStatus && (
               <div className="min-w-0 space-y-2">
                 <p className="text-xs font-medium">Prix vente / achat</p>
                 <Slider
@@ -333,7 +351,9 @@ export default function SearchFilter() {
                   </span>
                 </div>
               </div>
-              {/* Rent price */}
+            )}
+            {/* Rent price */}
+            {isRentStatus && (
               <div className="min-w-0 space-y-2">
                 <p className="text-xs font-medium">Prix location</p>
                 <Slider
@@ -354,7 +374,7 @@ export default function SearchFilter() {
                   </span>
                 </div>
               </div>
-            </div>
+            )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
