@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import JSZip from "jszip";
 import imageCompression from "browser-image-compression";
+import { toast } from "sonner";
 import {
   DndContext,
   closestCenter,
@@ -43,6 +44,29 @@ interface SortableImageProps {
   index: number;
   onRemove: (url: string) => void;
   onToggleVisibility: (url: string) => void;
+}
+
+const HEIC_MIME_TYPES = new Set(["image/heic", "image/heif"]);
+const HEIC_FILE_EXTENSION = /\.(heic|heif)$/i;
+
+async function convertHeicToJpeg(file: File): Promise<File> {
+  if (!HEIC_MIME_TYPES.has(file.type.toLowerCase()) && !HEIC_FILE_EXTENSION.test(file.name)) {
+    return file;
+  }
+
+  const { default: heic2any } = await import("heic2any");
+  const result = await heic2any({
+    blob: file,
+    toType: "image/jpeg",
+    quality: 0.92,
+  });
+  const jpegBlob = Array.isArray(result) ? result[0] : result;
+  const jpegName = file.name.replace(HEIC_FILE_EXTENSION, ".jpg");
+
+  return new File([jpegBlob], jpegName, {
+    type: "image/jpeg",
+    lastModified: file.lastModified,
+  });
 }
 
 function SortableImage({
@@ -150,8 +174,10 @@ export default function ImageUpload({
 
       try {
         const uploadPromises = acceptedFiles.map(async (file) => {
+          const compatibleFile = await convertHeicToJpeg(file);
+
           // ✅ COMPRESS IMAGE FIRST
-          const compressedFile = await imageCompression(file, {
+          const compressedFile = await imageCompression(compatibleFile, {
             maxSizeMB: 1,
             maxWidthOrHeight: 1920,
             useWebWorker: true,
@@ -185,6 +211,9 @@ export default function ImageUpload({
         onChange([...images, ...newImages]);
       } catch (error) {
         console.error("Upload failed", error);
+        toast.error(
+          "Impossible de traiter l'image. Vérifiez son format et réessayez."
+        );
       } finally {
         setUploading(false);
       }
@@ -210,7 +239,17 @@ export default function ImageUpload({
 
   const { getRootProps, getInputProps } = useDropzone({
     onDrop,
-    accept: { "image/*": [".png", ".jpeg", ".jpg", ".webp"] },
+    onDropRejected: (rejections) => {
+      const fileNames = rejections.map(({ file }) => file.name).join(", ");
+      toast.error(`Format d'image non pris en charge : ${fileNames}`);
+    },
+    accept: {
+      "image/jpeg": [".jpeg", ".jpg"],
+      "image/png": [".png"],
+      "image/webp": [".webp"],
+      "image/heic": [".heic"],
+      "image/heif": [".heif"],
+    },
     multiple: true,
     disabled: uploading,
   });
@@ -320,7 +359,7 @@ export default function ImageUpload({
           ) : (
             <p className="font-semibold">Cliquez ou glissez des images ici</p>
           )}
-          <p className="text-xs text-gray-500">JPG, PNG, WebP</p>
+          <p className="text-xs text-gray-500">JPG, PNG, WebP, HEIC, HEIF</p>
         </div>
       </div>
       <p className="text-sm text-muted-foreground mt-2">
