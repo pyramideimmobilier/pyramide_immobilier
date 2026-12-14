@@ -74,9 +74,10 @@ function nested(value: unknown) {
 
 // Client types accepted in any language the agents use; the model sometimes returns French words or lowercase values.
 const clientTypeWords: [RegExp, string][] = [
-  [/\b(buyer|acheteu[rs]e?|acqu[eé]reur)\b|مشتر/iu, "BUYER"],
-  [/\b(seller|vendeu[rs]e?)\b|بائع/iu, "SELLER"],
-  [/\b(renter|tenant|locataire)\b|مستأجر/iu, "RENTER"],
+  // Darija: yechri / شاري (buys), yekri / كاري (rents), ybi3 / بياع (sells).
+  [/\b(buyer|acheteu[rs]e?|acqu[eé]reur|yechri|yeshri|ychri|chari|charya)\b|مشتر|يشري|شاري/iu, "BUYER"],
+  [/\b(seller|vendeu[rs]e?|ybi3|yebi3|bayaa|baya3)\b|بائع|يبيع|بياع/iu, "SELLER"],
+  [/\b(renter|tenant|locataire|yekri|ykri|yakri|kari|kerray)\b|مستأجر|يكري|كاري/iu, "RENTER"],
   [/\b(investor|investisseu[rs]e?)\b|مستثمر/iu, "INVESTOR"],
   [/\b(intermediary|interm[eé]diaire|courtier|broker|samsar|simsar)\b|سمسار|وسيط/iu, "INTERMEDIARY"],
 ];
@@ -94,8 +95,8 @@ const leadSourceWords: [RegExp, string][] = [
   [/\binsta(?:gram)?\b|انستغرام|إنستغرام|انستا/u, "INSTAGRAM"],
   [/oued\s*k(?:i|e)?ss?|ouedk|واد\s*كنيس/u, "OUEDKNISS"],
   [/recommand|recommend|referr?al|bouche\s*a\s*oreille|ami\b|un\s+proche|توصية/u, "REFERRAL"],
-  [/appel|telephon|\btel\b|phone|call|a\s+appele|اتصال|تيليفون|عيط/u, "DIRECT_CALL"],
-  [/passage|walk[\s-]*in|(?:venu|passe|vient)\s+(?:a|à)\s+l.?agence|sur\s+place|a\s+l.?agence|زيارة|جا\s+للوكالة/u, "WALK_IN"],
+  [/appel|telephon|\btel\b|phone|call|a\s+appele|\b3ayat\b|\b3ayet\b|\b3ayatli\b|اتصال|تيليفون|عيط/u, "DIRECT_CALL"],
+  [/passage|walk[\s-]*in|\bja\s+l.?bureau\b|(?:venu|passe|vient)\s+(?:a|à)\s+l.?agence|sur\s+place|a\s+l.?agence|زيارة|جا\s+للوكالة/u, "WALK_IN"],
   [/site(?:\s*web)?\b|website|internet|الموقع/u, "WEBSITE"],
   [/\b(?:je\s+)?(?:ne\s+)?sais\s+pas\b|inconnu|unknown|ma\s*n3arfch|لا\s*أعرف/u, "UNKNOWN"],
 ];
@@ -217,7 +218,7 @@ export async function createFromAssistant(
     // A phone has at least 9 digits: "F3 120 000" is a typology followed by an amount, not a phone.
     const withoutPhones = text.replace(/(?:\+|00)?\d[\d .-]{7,}\d/g, (match) => match.replace(/\D/g, "").length >= 9 ? " " : match);
     const openBudget = /budget\s+(?:ouvert|libre|illimit|flexible|open)|(?:sans|pas\s+de)\s+budget|open\s+budget|no\s+budget/.test(text);
-    const statesAmount = /\d[\d\s.,]*\s*(?:milliards?|mlyar|mi?ll?ions?|mlyou?n|mds?|m\b|k\b|da\b|dzd|dinars?|€|eur|euros?|\$|usd|centimes?)|(?:milliards?|millions?|مليار|مليون)|\d{4,}|\d{1,3}(?:[\s.,]\d{3})+/u.test(withoutPhones);
+    const statesAmount = /\d[\d\s.,]*\s*(?:milliards?|mlyar|mi?ll?ions?|mlyou?n|mds?|m(?![²2\w])|k\b|da\b|dzd|dinars?|€|eur|euros?|\$|usd|centimes?|alf\b|alef\b|الف|ألف|دج|دينار)|(?:milliards?|millions?|melyoun|mlyoun|مليار|مليون)|\d{4,}|\d{1,3}(?:[\s.,]\d{3})+/u.test(withoutPhones);
     for (const key of ["budgetMin", "budgetMax"]) {
       if (patch[key] !== undefined && (openBudget || !statesAmount)) delete patch[key];
     }
