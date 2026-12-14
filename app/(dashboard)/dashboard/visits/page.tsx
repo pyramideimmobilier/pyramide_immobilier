@@ -6,7 +6,6 @@ import { fetchVisits, fetchVisitStats } from "@/lib/actions/visit.action";
 import { fetchAgents } from "@/lib/actions/users.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { isElevatedRole } from "@/constants/values";
-import { SectionHeader } from "@/components/SectionHeader";
 import { ListingsSkeleton } from "@/components/skeletons/ListingsSkeleton";
 import { VisitsList } from "@/components/visits/VisitsList";
 import { VisitsFilter } from "@/components/visits/VisitsFilter";
@@ -155,11 +154,9 @@ export default async function VisitsPage({
 
   return (
     <section className="container py-6 space-y-6">
-      <SectionHeader
-        title="Visites"
-        subtitle="Planifiez et suivez les visites de biens"
-        action={<ScheduleVisitDialog />}
-      />
+      <div className="flex justify-end">
+        <ScheduleVisitDialog />
+      </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {statCards.map((stat) => (

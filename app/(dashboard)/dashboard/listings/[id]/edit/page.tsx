@@ -1,5 +1,4 @@
 import ListingForm from "@/components/forms/listing-form";
-import { SectionHeader } from "@/components/SectionHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import ROUTES from "@/constants/routes";
@@ -44,11 +43,6 @@ export default async function EditListingPage({
 
   return (
     <div>
-      <SectionHeader
-        title="Modifier le bien"
-        subtitle={`Référence : ${listing.referenceCode}`}
-      />
-
       {dealDone && (
         <div className="mb-6 rounded-lg border border-green-200 bg-green-50 p-4 text-green-950 shadow-sm dark:border-green-900/50 dark:bg-green-950/25 dark:text-green-50">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

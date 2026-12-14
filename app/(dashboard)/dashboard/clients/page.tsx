@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { SectionHeader } from "@/components/SectionHeader";
 import {
   fetchClients,
   fetchClientPipelineCounts,
@@ -147,11 +146,6 @@ export default async function ClientPage({
 
   return (
     <section className="container py-6 space-y-6">
-      <SectionHeader
-        title="Clients"
-        subtitle="Gérez et qualifiez vos clients"
-      />
-
       {isAdmin && (
         <div className="flex gap-2 border-b">
           <Link

@@ -12,7 +12,6 @@ import { ClientPipelineSection } from "@/components/clients/ClientPipelineSectio
 import { ListingTable } from "@/components/listing/ListingTable";
 import { VisitsList } from "@/components/visits/VisitsList";
 import { ScheduleVisitDialog } from "@/components/visits/ScheduleVisitDialog";
-import { SectionHeader } from "@/components/SectionHeader";
 
 export default async function ClientDetailRoute({
   params,
@@ -64,15 +63,9 @@ export default async function ClientDetailRoute({
 
       {/* Visit history */}
       <div className="container pb-6 space-y-3">
-        <SectionHeader
-          title="Visites"
-          subtitle={
-            visits.length > 0
-              ? `${visits.length} visite${visits.length > 1 ? "s" : ""} enregistrée${visits.length > 1 ? "s" : ""}`
-              : "Aucune visite enregistrée"
-          }
-          action={<ScheduleVisitDialog prefilledClientId={client._id} />}
-        />
+        <div className="flex justify-end">
+          <ScheduleVisitDialog prefilledClientId={client._id} />
+        </div>
         <VisitsList visits={visits} showAgent={isManager} showClient={false} />
       </div>
 

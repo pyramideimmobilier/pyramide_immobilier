@@ -2,9 +2,6 @@ export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
 import { startOfWeek, endOfWeek, addWeeks, format } from "date-fns";
-import { CalendarDays } from "lucide-react";
-
-import { SectionHeader } from "@/components/SectionHeader";
 import { getSchedule } from "@/lib/actions/calendar.action";
 import ScheduleClient from "./ScheduleClient";
 
@@ -79,20 +76,6 @@ function ScheduleSkeleton() {
 export default function SchedulePage() {
   return (
     <div className="container py-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary/10 rounded-lg">
-            <CalendarDays className="h-6 w-6 text-primary" />
-          </div>
-          <div>
-            <SectionHeader
-              title="Mon Planning"
-              subtitle="Gérez vos rendez-vous, visites et tâches"
-            />
-          </div>
-        </div>
-      </div>
-
       <Suspense fallback={<ScheduleSkeleton />}>
         <ScheduleContent />
       </Suspense>

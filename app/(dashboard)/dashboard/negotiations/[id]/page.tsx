@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { fetchNegotiationById } from "@/lib/actions/negotiation.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { isElevatedRole } from "@/constants/values";
-import { SectionHeader } from "@/components/SectionHeader";
 import {
   NegotiationDetail,
   NegotiationDetailProps,
@@ -29,15 +28,7 @@ export default async function NegotiationDetailPage({
 
   return (
     <section className="container py-6 max-w-3xl">
-      <SectionHeader
-        title="Négociation"
-        subtitle={
-          negotiation.listing?.referenceCode
-            ? `Bien ${negotiation.listing.referenceCode}`
-            : "Détail de la négociation"
-        }
-      />
-      <div className="mt-6">
+      <div>
         <NegotiationDetail
           negotiation={negotiation}
           currentUserId={currentUserId}

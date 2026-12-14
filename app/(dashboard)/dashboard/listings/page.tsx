@@ -3,11 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { fetchListings } from "@/lib/actions/listings.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
-import { SectionHeader } from "@/components/SectionHeader";
 import { ListingTable } from "@/components/listing/ListingTable";
 import { TableSkeleton } from "@/components/skeletons/TableSkeleton";
 import ListingFilterDashboard from "@/components/ListingFilterDashboard";
 import { PaginationControls } from "@/components/PaginationControls";
+import { Button } from "@/components/ui/button";
 import ROUTES from "@/constants/routes";
 import { fetchListingAssignees } from "@/lib/actions/users.action";
 import { canManageListingPublication, canValidateListings } from "@/constants/values";
@@ -210,11 +210,11 @@ export default async function ListingsPage({
 
   return (
     <section className="space-y-10">
-      <SectionHeader
-        title="Biens à vendre ou à louer"
-        buttonLabel="Ajouter un bien"
-        buttonHref={ROUTES.LISTING_ADD}
-      />
+      <div className="flex justify-end">
+        <Button asChild>
+          <Link href={ROUTES.LISTING_ADD}>Ajouter un bien</Link>
+        </Button>
+      </div>
 
       <div className="flex flex-wrap gap-2 border-b">
         {canViewNewListings && (

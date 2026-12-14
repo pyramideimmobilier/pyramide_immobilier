@@ -5,7 +5,6 @@ import { AgentPerformance } from "@/components/dashboard/AgentPerformance";
 import { AgentDashboard } from "@/components/dashboard/AgentDashboard";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SectionHeader } from "@/components/SectionHeader";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { hasPermission } from "@/lib/roleCheck";
 import { SectionCards } from "@/components/dashboard/CardsSection";
@@ -154,12 +153,6 @@ async function DashboardContent() {
 
   return (
     <div className="@container mx-auto max-w-[1600px] space-y-7 pb-8">
-      <div className="border-b border-border/60 pb-6">
-        <SectionHeader
-          title="Vue d’ensemble"
-          subtitle="Les chiffres qui comptent, les actions qui demandent votre attention."
-        />
-      </div>
       <section className="space-y-3">
         <div>
           <h2 className="text-base font-semibold">En un coup d’œil</h2>

@@ -1,6 +1,5 @@
 import { notFound, redirect } from "next/navigation";
 import ResidenceForm from "@/components/forms/residence-form";
-import { SectionHeader } from "@/components/SectionHeader";
 import { fetchResidenceById } from "@/lib/actions/residence.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { fetchListingAssignees } from "@/lib/actions/users.action";
@@ -31,10 +30,6 @@ export default async function EditResidencePage({
 
   return (
     <div>
-      <SectionHeader
-        title="Modifier la résidence"
-        subtitle={`Référence : ${residence.referenceCode}`}
-      />
       <ResidenceForm
         initialData={residence}
         residenceId={id}

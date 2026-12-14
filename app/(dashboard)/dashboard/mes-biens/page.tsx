@@ -3,7 +3,6 @@ import {
   fetchMyActiveListings,
   fetchMyApprovedListings,
 } from "@/lib/actions/listings.action";
-import { SectionHeader } from "@/components/SectionHeader";
 import { ListingsSkeleton } from "@/components/skeletons/ListingsSkeleton";
 import { MyActiveListings } from "@/components/listings/MyActiveListings";
 import { MyApprovedListings } from "@/components/listings/MyApprovedListings";
@@ -77,10 +76,6 @@ export default async function MesBiensPage({
 
   return (
     <section className="container py-6 space-y-6">
-      <SectionHeader
-        title="Mes Biens"
-        subtitle="Vos annonces affectées et leur suivi"
-      />
       <Suspense fallback={<ListingsSkeleton />}>
         <MesBiensContent approvedPage={approvedPage} activePage={activePage} />
       </Suspense>

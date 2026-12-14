@@ -3,7 +3,6 @@ import {
   fetchNegotiations,
   fetchPendingNegotiationVerificationCount,
 } from "@/lib/actions/negotiation.action";
-import { SectionHeader } from "@/components/SectionHeader";
 import { ListingsSkeleton } from "@/components/skeletons/ListingsSkeleton";
 import {
   NegotiationsList,
@@ -147,11 +146,6 @@ export default async function NegotiationsPage({
 
   return (
     <section className="container py-6 space-y-6">
-      <SectionHeader
-        title="Négociations"
-        subtitle="Suivez les négociations en cours et les affaires conclues"
-      />
-
       {/* Status tabs */}
       <div className="flex gap-1 border-b flex-wrap">
         {STATUS_TABS.map((tab) => {

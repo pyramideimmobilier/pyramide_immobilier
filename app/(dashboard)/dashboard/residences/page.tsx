@@ -1,7 +1,7 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { fetchResidences } from "@/lib/actions/residence.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
-import { SectionHeader } from "@/components/SectionHeader";
 import { ResidenceTable } from "@/components/residence/ResidenceTable";
 import { PaginationControls } from "@/components/PaginationControls";
 import { Input } from "@/components/ui/input";
@@ -34,12 +34,11 @@ export default async function ResidencesDashboardPage({
 
   return (
     <section className="space-y-8">
-      <SectionHeader
-        title="Résidences"
-        subtitle="Gérez vos programmes immobiliers neufs et l'état de leurs unités."
-        buttonLabel="Ajouter une résidence"
-        buttonHref={ROUTES.RESIDENCE_ADD}
-      />
+      <div className="flex justify-end">
+        <Button asChild>
+          <Link href={ROUTES.RESIDENCE_ADD}>Ajouter une résidence</Link>
+        </Button>
+      </div>
 
       <form className="flex max-w-xl gap-2">
         <Input

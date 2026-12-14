@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SectionHeader } from "@/components/SectionHeader";
 import { TeamReportView } from "@/components/dailyReport/TeamReportView";
 import { redirect } from "next/navigation";
 import ROUTES from "@/constants/routes";
@@ -61,12 +60,6 @@ async function TeamReportContent() {
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <SectionHeader
-        title="Rapport d'Équipe"
-        subtitle="Vue d'ensemble de l'activité quotidienne de votre équipe"
-      />
-
       {/* Team Report View */}
       <TeamReportView data={response.data} />
     </div>

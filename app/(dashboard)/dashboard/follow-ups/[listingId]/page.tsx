@@ -1,5 +1,4 @@
 import { FollowUpTimeline } from "@/components/followUp/FollowUpTimeline";
-import { SectionHeader } from "@/components/SectionHeader";
 import { TableSkeleton } from "@/components/skeletons/TableSkeleton";
 import { fetchFollowUpsByListing } from "@/lib/actions/followUp.action";
 import { Suspense } from "react";
@@ -21,8 +20,6 @@ export default async function FOLLOWUPS({
   const followUps = response.data;
   return (
     <section className="space-y-10">
-      <SectionHeader title="Les suivies Clients" />
-
       <Suspense fallback={<TableSkeleton />}>
         <FollowUpTimeline followUps={followUps} />
       </Suspense>

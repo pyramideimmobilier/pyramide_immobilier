@@ -6,7 +6,6 @@ import { fetchTeamMembers } from "@/lib/actions/users.action";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { SectionHeader } from "@/components/SectionHeader";
 import UsersTable from "@/components/users/UsersTable";
 import ROUTES from "@/constants/routes";
 import { UserPlus } from "lucide-react";
@@ -67,11 +66,7 @@ async function UsersContent() {
 export default function UsersPage() {
   return (
     <main className="space-y-6">
-      <div className="flex items-center justify-between">
-        <SectionHeader
-          title="Gestion des Utilisateurs"
-          subtitle="Gérez les membres de votre équipe"
-        />
+      <div className="flex justify-end">
         <Button asChild>
           <Link href={ROUTES.USER_ADD}>
             <UserPlus className="h-4 w-4 mr-2" />

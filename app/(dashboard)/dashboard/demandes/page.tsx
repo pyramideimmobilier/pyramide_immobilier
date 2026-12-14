@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
-import { SectionHeader } from "@/components/SectionHeader";
 import {
   ArchiveRequestItem,
   ArchiveRequestsList,
@@ -52,11 +51,6 @@ export default async function DemandesPage({
 
   return (
     <section className="container space-y-6 py-6">
-      <SectionHeader
-        title="Demandes"
-        subtitle="Validez ou refusez les nouvelles négociations avant leur activation"
-      />
-
       <p className="text-sm text-muted-foreground">
         {total} demande{total > 1 ? "s" : ""} en attente
       </p>

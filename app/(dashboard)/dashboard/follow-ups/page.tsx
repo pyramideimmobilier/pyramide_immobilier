@@ -1,7 +1,6 @@
 export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
-import { SectionHeader } from "@/components/SectionHeader";
 import { TableSkeleton } from "@/components/skeletons/TableSkeleton";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -122,16 +121,7 @@ export default async function FollowUpsPage({
 
   return (
     <section className="min-w-0 space-y-4 sm:space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <SectionHeader
-          title="Suivis"
-          subtitle={
-            tab === "listings"
-              ? "Historique des tâches liées aux annonces"
-              : "Gérez vos suivis clients"
-          }
-          className="mb-4 min-w-0 sm:mb-16"
-        />
+      <div className="flex justify-end">
         {tab === "clients" && (
           <Button asChild className="w-full shrink-0 sm:w-auto">
             <Link href={ROUTES.NEW_FOLLOWUP}>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { fetchListings } from "@/lib/actions/listings.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
@@ -5,7 +6,6 @@ import { FeaturedListingManager } from "@/components/listing/FeaturedListingMana
 import { PaginationControls } from "@/components/PaginationControls";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { SectionHeader } from "@/components/SectionHeader";
 import ROUTES from "@/constants/routes";
 
 const PAGE_SIZE = 20;
@@ -34,12 +34,11 @@ export default async function FeaturedListingsPage({ searchParams }: RouteParams
 
   return (
     <section className="space-y-8">
-      <SectionHeader
-        title="Biens à la une"
-        subtitle="Choisissez les annonces qui apparaissent sur la page d’accueil. Le nombre de sélections n’est pas limité."
-        buttonLabel="Ajouter un bien"
-        buttonHref={ROUTES.LISTING_ADD}
-      />
+      <div className="flex justify-end">
+        <Button asChild>
+          <Link href={ROUTES.LISTING_ADD}>Ajouter un bien</Link>
+        </Button>
+      </div>
 
       <form className="flex max-w-xl gap-2">
         <Input name="search" defaultValue={search} placeholder="Référence, titre, ville ou propriétaire…" />

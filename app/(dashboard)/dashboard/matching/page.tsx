@@ -1,7 +1,6 @@
 import { fetchClients } from "@/lib/actions/client.action";
 import { fetchListings } from "@/lib/actions/listings.action";
 import MatchingView from "@/components/matching/MatchingView";
-import { SectionHeader } from "@/components/SectionHeader";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { fetchListingAssignees } from "@/lib/actions/users.action";
 import Link from "next/link";
@@ -35,12 +34,6 @@ export default async function MatchingPage({ searchParams }: { searchParams: Pro
 
   return (
     <section className="container py-6">
-      <div className="mb-6">
-        <SectionHeader
-          title="Matching"
-          subtitle="Correspondances dans le portefeuille sélectionné ou, au choix, dans toute l’agence."
-        />
-      </div>
       {isAdmin && (
         <div className="mb-6 flex flex-wrap gap-2 rounded-xl border bg-muted/30 p-4">
           {(agentsResult?.data ?? []).map((agent) => (

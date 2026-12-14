@@ -1,7 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { fetchUserById } from "@/lib/actions/users.action";
-import { SectionHeader } from "@/components/SectionHeader";
 import UserForm from "@/components/users/UserForm";
 import ROUTES from "@/constants/routes";
 
@@ -27,10 +26,6 @@ export default async function UserDetailPage({ params }: UserDetailPageProps) {
 
   return (
     <main className="space-y-6">
-      <SectionHeader
-        title="Modifier l'Utilisateur"
-        subtitle={`${userResult.data.firstname} ${userResult.data.lastname}`}
-      />
       <UserForm user={userResult.data} mode="edit" />
     </main>
   );

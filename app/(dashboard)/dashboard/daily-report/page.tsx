@@ -3,7 +3,6 @@ import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { hasPermission } from "@/lib/roleCheck";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SectionHeader } from "@/components/SectionHeader";
 import { DailyReportView } from "@/components/dailyReport/DailyReportView";
 import { getDailyReport } from "@/lib/actions/dailyReport.action";
 
@@ -17,12 +16,10 @@ async function getDailyReportData() {
 
   const role = user.data?.role || "";
   const userId = user.data?._id || "";
-  const userName = user.data?.firstname || "";
-
   // Fetch today's report directly via server action
   const data = await getDailyReport({ agentId: userId });
 
-  return { ...data, role, userName, userId };
+  return { ...data, role, userId };
 }
 
 function DailyReportSkeleton() {
@@ -61,16 +58,8 @@ async function DailyReportContent() {
     );
   }
 
-  const userName = response.userName;
-
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <SectionHeader
-        title="Rapport Quotidien"
-        subtitle={`Bonjour ${userName} — votre activité d'aujourd'hui`}
-      />
-
       {/* Daily Report View */}
       <DailyReportView report={response.data} />
     </div>

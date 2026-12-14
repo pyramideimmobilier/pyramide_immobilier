@@ -1,5 +1,4 @@
 import { FollowUpForm } from "@/components/forms/followUp-form";
-import { SectionHeader } from "@/components/SectionHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { fetchClients, fetchClientById } from "@/lib/actions/client.action";
 import { fetchListings } from "@/lib/actions/listings.action";
@@ -36,11 +35,6 @@ export default async function NewFollowUpPage({
 
   return (
     <section className="container py-6 space-y-6">
-      <SectionHeader
-        title="Nouveau suivi"
-        subtitle="Créez un suivi pour un client"
-      />
-
       <Card>
         <CardContent className="pt-6">
           <FollowUpForm
