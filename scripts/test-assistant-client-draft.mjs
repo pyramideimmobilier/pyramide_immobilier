@@ -10,6 +10,9 @@ const ts = req("typescript");
 const loaded = new Map();
 const calls = [];
 const mocks = {
+  // Only used when a phone is already registered (not in these flows).
+  "@/models": { Client: {} },
+  "@/lib/assistant-proposals": { clientSearchSummary: () => "" },
   "@/lib/actions/client.action": {
     createClient: async (data) => {
       calls.push({ type: "client", data });
