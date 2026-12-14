@@ -16,6 +16,8 @@ type ClientCriteria = {
   wantedArea?: number;
   wantedAreaMin?: number;
   rooms?: number;
+  roomsMax?: number;
+  furnished?: boolean;
   floorMin?: number;
   floorMax?: number;
 };
@@ -41,7 +43,8 @@ function criteriaRows(criteria: ClientCriteria) {
     ["Secteur", [...new Set([criteria.city, criteria.preferredLocation].filter(Boolean))].join(" · ")],
     ["Budget", budget],
     ["Surface", typeof criteria.wantedAreaMin === "number" ? `${number.format(criteria.wantedAreaMin)} m² minimum` : typeof criteria.wantedArea === "number" ? `${number.format(criteria.wantedArea)} m²` : undefined],
-    ["Pièces", criteria.rooms],
+    ["Pièces", criteria.rooms && criteria.roomsMax && criteria.roomsMax > criteria.rooms ? `${criteria.rooms} à ${criteria.roomsMax}` : criteria.rooms],
+    ["Meublé", criteria.furnished ? "Oui" : undefined],
     ["Étage", floor],
   ].filter(([, value]) => value !== undefined && value !== "");
 }

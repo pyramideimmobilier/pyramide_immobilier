@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import ROUTES from "@/constants/routes";
 import { canUseAssistantOperations, isElevatedRole, PROPERTY_TYPES, UNIT_TYPES } from "@/constants/values";
-import { createClient } from "@/lib/actions/client.action";
+import { checkClientPhone, createClient } from "@/lib/actions/client.action";
+import { Client } from "@/models";
+import { clientSearchSummary } from "@/lib/assistant-proposals";
 import { createListing } from "@/lib/actions/listings.action";
 import { createResidence } from "@/lib/actions/residence.action";
 import { explicitPhoneIn } from "@/lib/assistant-client-lookup";
-import type { AssistantScope } from "@/lib/assistant-access";
+import { isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { normalizePhoneKey } from "@/lib/phone";
 import { clientSchema } from "@/lib/validators/client";
 import { listingCreateSchema } from "@/lib/validators/listing";
@@ -23,8 +25,8 @@ export type CreationDraft = {
 
 export const creationInstructions = `
 Use ${creationIntents.join(", ")} only for an explicit request to save a new CRM record or when providing fields for a pending creation. Questions about whether creation is possible, viewing or editing existing records, examples, and hypothetical scenarios are not authorization to create. Set creation to an object of fields supplied by the user. Never invent a phone, name, email, price, measurement, publication state, date or property feature. Do not mix the client's or seller's phone with anyone else's. Ask no questions yourself; return whatever is already supplied.
-- create_client: firstName and lastName are optional. Never require or invent them; a client needs their phone, type and leadSource. Extract leadSource only when stated and include creation.leadSourceEvidence as a short verbatim quote from the latest message that establishes the source; omit both when missing so the application asks. Never default it to UNKNOWN. Use UNKNOWN only when the user explicitly says they do not know the source. A reply giving only the source continues the pending creation and preserves all earlier criteria. Fields: firstName, lastName, phone, phone2, email, type (BUYER, SELLER, RENTER, INVESTOR, INTERMEDIARY), city, preferredLocation, wantedPropertyType, budgetMin, budgetMax, priceCurrency (DZD, EUR, USD), wantedArea, wantedAreaMin, rooms, floorMin, floorMax, extraNotes, leadSource (TIKTOK, FACEBOOK, INSTAGRAM, OUEDKNISS, REFERRAL, DIRECT_CALL, WALK_IN, WEBSITE, OTHER, UNKNOWN), leadSourceDetails. In prose, a person described as looking to purchase/rent is a BUYER/RENTER. A single maximum budget maps to budgetMax. Always extract explicit area requirements even when units are omitted in a surface context. Minimum area maps to wantedAreaMin and wantedArea, in square metres. Keep minimum wording in extraNotes. Preserve all draft criteria when a later message only supplies a telephone. A requested F3 or T3 implies wantedPropertyType Appartement and rooms 3. Never invent a budget, area, floor or room count: only fill budgetMin/budgetMax when the message states an amount. "Budget ouvert", "budget libre", "sans budget" or no amount means leave budgetMin and budgetMax empty. "Zone ouverte", "n'importe où" or "toutes zones" means no location preference: leave preferredLocation empty. Do not add notes for an open budget or open zone.
-- Interpret abbreviated client intake by meaning, including omitted verbs and punctuation. F3/T3 means Appartement and rooms 3. "max 1 etage" means floorMax 1; do not set floorMin. For Algerian real estate amounts expressed as "milliard" without an explicit currency, use the customary centime unit: 1 milliard centimes = 10,000,000 DZD. An explicitly specified currency or centime unit takes precedence; never reinterpret "1 milliard DA/DZD" as centimes. A bare budget is budgetMax. Store the user's original money expression and its DZD interpretation as one short note so the user can verify it. Several neighbourhood names indicate alternatives, not a single combined district. Keep every requested neighbourhood in preferredLocation separated by " / ", and note that they are alternatives. Only expand an abbreviation or correct a spelling when the intended place is clear; otherwise retain the original wording. Never silently drop an unfamiliar place. Do not infer a city solely from an ambiguous neighbourhood name. A compact creation request with no phone starts a pending draft and asks only for the missing required fields.
+- create_client: firstName and lastName are optional. Never require or invent them; a client needs their phone, type and leadSource. Extract leadSource only when stated and include creation.leadSourceEvidence as a short verbatim quote from the latest message that establishes the source; omit both when missing so the application asks. Never default it to UNKNOWN. Use UNKNOWN only when the user explicitly says they do not know the source. A reply giving only the source continues the pending creation and preserves all earlier criteria. Fields: firstName, lastName, phone, phone2, email, type (BUYER, SELLER, RENTER, INVESTOR, INTERMEDIARY), city, preferredLocation, wantedPropertyType, budgetMin, budgetMax, priceCurrency (DZD, EUR, USD), wantedArea, wantedAreaMin, rooms, roomsMax, furnished (true only when the client asks for furnished/meublé/mfarach), floorMin, floorMax, extraNotes, leadSource (TIKTOK, FACEBOOK, INSTAGRAM, OUEDKNISS, REFERRAL, DIRECT_CALL, WALK_IN, WEBSITE, OTHER, UNKNOWN), leadSourceDetails. In prose, a person described as looking to purchase/rent is a BUYER/RENTER. A single maximum budget maps to budgetMax. Always extract explicit area requirements even when units are omitted in a surface context. Minimum area maps to wantedAreaMin and wantedArea, in square metres. Keep minimum wording in extraNotes. Preserve all draft criteria when a later message only supplies a telephone. A requested F3 or T3 implies wantedPropertyType Appartement and rooms 3. Never invent a budget, area, floor or room count: only fill budgetMin/budgetMax when the message states an amount. "Budget ouvert", "budget libre", "sans budget" or no amount means leave budgetMin and budgetMax empty. "Zone ouverte", "n'importe où" or "toutes zones" means no location preference: leave preferredLocation empty. Do not add notes for an open budget or open zone.
+- Interpret abbreviated client intake by meaning, including omitted verbs and punctuation. F3/T3 means Appartement and rooms 3. "max 1 etage" means floorMax 1; do not set floorMin. For Algerian real estate amounts expressed as "milliard" without an explicit currency, use the customary centime unit: 1 milliard centimes = 10,000,000 DZD. An explicitly specified currency or centime unit takes precedence; never reinterpret "1 milliard DA/DZD" as centimes. A bare budget is budgetMax. A rental budget written without a unit ("120 000") is in DZD per month. When the client accepts several typologies (F3 ou F4), set rooms to the smallest and roomsMax to the largest (3 and 4); for a single typology set rooms only. When each typology has its own budget (F3 up to 120 000, F4 up to 140 000), set budgetMax to the highest and put each typology with its own budget in extraNotes. A furnished requirement (meublé, mfarach, مفروش) sets furnished true. The rental duration goes in extraNotes. Store the user's original money expression and its DZD interpretation as one short note so the user can verify it. Several neighbourhood names indicate alternatives, not a single combined district. Keep every requested neighbourhood in preferredLocation separated by " / ", and note that they are alternatives. Only expand an abbreviation or correct a spelling when the intended place is clear; otherwise retain the original wording. Never silently drop an unfamiliar place. Do not infer a city solely from an ambiguous neighbourhood name. A compact creation request with no phone starts a pending draft and asks only for the missing required fields.
 - Client notes: understand French, English, Arabic and Algerian Darija including Arabizi and mixed languages. For every explicitly supplied preference or constraint without a dedicated client field (parking, lift, terrace, accessibility, sunlight, quietness, proximity, legal documents, urgency, payment preferences, etc.), save a concise faithful summary in creation.extraNotes. Use one short bullet per distinct point, with newline separators and "- " prefixes. Preserve negations, quantities and whether a requirement is mandatory or optional. Use the language and script of the user's description. Never invent preferences. Continue to populate dedicated fields such as budget, area and city. When continuing a creationDraft, creation.extraNotes must contain the complete updated list: retain earlier points, incorporate new points and replace any explicitly corrected point. If a phone-only reply has no new preferences, omit extraNotes to preserve the saved notes.
 - Agency geographic context: the default city for every new client, listing and residence is Oran, Algeria. Always use Oran when the user omits the city, even when no neighbourhood is provided. Never ask for a missing city. Use a different city only when the user explicitly states it; retain an explicitly selected city throughout the pending draft. In local intake "Akid" is the abbreviation for Akid Lotfi in Oran. Resolve clear local neighbourhood references to both their district and city, including spelling variants and Darija, without asking for an already inferable city. For a listing or residence set location.district and location.city; for a client set preferredLocation and city. An explicitly supplied city overrides this local context. Only ask for a location clarification if several plausible places remain after considering the agency context and the conversation.
 - create_listing fields: title, description, price (DZD), priceLabel, status ("En Vente" or "En Location"), propertyType (exactly one of ${PROPERTY_TYPES.join(", ")}), propertyTypeCustom, location (city, district, address), features (area, bedrooms, bathrooms, layoutNotation F or T, roomCount, etage, nombreEtages, furnished, parking, balcony, garden, pool, elevator), sellerFirstName, sellerLastName, sellerPhone, sellerPhone2, sellerEmail. A factual title may be composed from an explicitly stated property type and location. F3 means layoutNotation F and roomCount 3, but does not specify bathroom or bedroom count. A telephone following "estimation" is a contact number, never a valuation or asking price. When the user requests an estimation without a monetary amount, omit price and set priceLabel to "À estimer". Only extract a price when the message actually supplies a monetary amount. Never copy any telephone into price. Preserve incomplete contact numbers for validation; do not invent a missing digit or prefix. For ambiguous shorthand money, omit the price unless the currency and value are clear.
@@ -56,7 +58,7 @@ const labels: Record<string, [string, string, string, string]> = {
 
 const shared = ["title", "description", "location"];
 const fields: Record<CreationIntent, string[]> = {
-  create_client: ["firstName", "lastName", "phone", "phone2", "email", "type", "city", "preferredLocation", "wantedPropertyType", "budgetMin", "budgetMax", "priceCurrency", "wantedArea", "wantedAreaMin", "rooms", "floorMin", "floorMax", "extraNotes", "leadSource", "leadSourceDetails"],
+  create_client: ["firstName", "lastName", "phone", "phone2", "email", "type", "city", "preferredLocation", "wantedPropertyType", "budgetMin", "budgetMax", "priceCurrency", "wantedArea", "wantedAreaMin", "rooms", "roomsMax", "furnished", "floorMin", "floorMax", "extraNotes", "leadSource", "leadSourceDetails"],
   create_listing: [...shared, "price", "priceLabel", "status", "propertyType", "propertyTypeCustom", "features", "sellerFirstName", "sellerLastName", "sellerPhone", "sellerPhone2", "sellerEmail"],
   create_residence: [...shared, "tagline", "developerName", "deliveryDate", "completionStatus", "amenities", "units"],
 };
@@ -72,9 +74,10 @@ function nested(value: unknown) {
 
 // Client types accepted in any language the agents use; the model sometimes returns French words or lowercase values.
 const clientTypeWords: [RegExp, string][] = [
-  [/\b(buyer|acheteu[rs]e?|acqu[eé]reur)\b|مشتر/iu, "BUYER"],
-  [/\b(seller|vendeu[rs]e?)\b|بائع/iu, "SELLER"],
-  [/\b(renter|tenant|locataire)\b|مستأجر/iu, "RENTER"],
+  // Darija: yechri / شاري (buys), yekri / كاري (rents), ybi3 / بياع (sells).
+  [/\b(buyer|acheteu[rs]e?|acqu[eé]reur|yechri|yeshri|ychri|chari|charya)\b|مشتر|يشري|شاري/iu, "BUYER"],
+  [/\b(seller|vendeu[rs]e?|ybi3|yebi3|bayaa|baya3)\b|بائع|يبيع|بياع/iu, "SELLER"],
+  [/\b(renter|tenant|locataire|yekri|ykri|yakri|kari|kerray)\b|مستأجر|يكري|كاري/iu, "RENTER"],
   [/\b(investor|investisseu[rs]e?)\b|مستثمر/iu, "INVESTOR"],
   [/\b(intermediary|interm[eé]diaire|courtier|broker|samsar|simsar)\b|سمسار|وسيط/iu, "INTERMEDIARY"],
 ];
@@ -92,8 +95,8 @@ const leadSourceWords: [RegExp, string][] = [
   [/\binsta(?:gram)?\b|انستغرام|إنستغرام|انستا/u, "INSTAGRAM"],
   [/oued\s*k(?:i|e)?ss?|ouedk|واد\s*كنيس/u, "OUEDKNISS"],
   [/recommand|recommend|referr?al|bouche\s*a\s*oreille|ami\b|un\s+proche|توصية/u, "REFERRAL"],
-  [/appel|telephon|\btel\b|phone|call|a\s+appele|اتصال|تيليفون|عيط/u, "DIRECT_CALL"],
-  [/passage|walk[\s-]*in|(?:venu|passe|vient)\s+(?:a|à)\s+l.?agence|sur\s+place|a\s+l.?agence|زيارة|جا\s+للوكالة/u, "WALK_IN"],
+  [/appel|telephon|\btel\b|phone|call|a\s+appele|\b3ayat\b|\b3ayet\b|\b3ayatli\b|اتصال|تيليفون|عيط/u, "DIRECT_CALL"],
+  [/passage|walk[\s-]*in|\bja\s+l.?bureau\b|(?:venu|passe|vient)\s+(?:a|à)\s+l.?agence|sur\s+place|a\s+l.?agence|زيارة|جا\s+للوكالة/u, "WALK_IN"],
   [/site(?:\s*web)?\b|website|internet|الموقع/u, "WEBSITE"],
   [/\b(?:je\s+)?(?:ne\s+)?sais\s+pas\b|inconnu|unknown|ma\s*n3arfch|لا\s*أعرف/u, "UNKNOWN"],
 ];
@@ -108,6 +111,23 @@ export function leadSourceFrom(value: unknown) {
  * A short answer to the field the assistant just asked for ("Acheteur", "appel", "passage à l'agence"):
  * it continues the pending client draft without asking the model, so the draft is never lost.
  */
+/**
+ * The phone already belongs to a client: drop the pending draft (so the next questions are answered
+ * normally) and make that client the current one, with what he already searches when the user may see it.
+ */
+async function duplicateClient(scope: AssistantScope, phone: string, message?: string) {
+  const answer = message || "Ce numéro est déjà enregistré.";
+  const found = await checkClientPhone(phone);
+  const id = found.success ? found.data?.id : undefined;
+  if (!id) return { answer, creationContext: null };
+  const client = await Client.findOne({ _id: id, ...(isAgencyScope(scope) ? {} : { $or: [{ assignedAgent: scope.userId }, { createdBy: scope.userId }] }) })
+    .select("wantedPropertyType rooms roomsMax furnished budgetMin budgetMax priceCurrency preferredLocation city").lean<{
+      wantedPropertyType?: string; rooms?: number; roomsMax?: number; furnished?: boolean; budgetMin?: number; budgetMax?: number; priceCurrency?: string; preferredLocation?: string; city?: string }>();
+  if (!client) return { answer, creationContext: null };
+  const search = clientSearchSummary(client);
+  return { answer: search ? `${answer}\nIl cherche déjà : ${search}.` : answer, creationContext: null, clientContextId: id };
+}
+
 export function shortDraftAnswer(draft: CreationDraft | undefined, question: string) {
   if (draft?.intent !== "create_client" || question.trim().length > 40 || explicitPhoneIn(question)) return false;
   const words = plainText(question).replace(/[^\p{L}\p{N}\s'’-]/gu, " ").trim().split(/\s+/).filter(Boolean);
@@ -162,7 +182,7 @@ function clientSummary(data: Record<string, unknown>) {
     ["Téléphone", text(data.phone)],
     ["Type", clientTypeLabels[text(data.type)] ?? ""],
     ["Source", leadSourceLabels[text(data.leadSource)] ?? ""],
-    ["Bien recherché", [text(data.wantedPropertyType), data.rooms ? `${text(data.rooms)} pièces` : ""].filter(Boolean).join(" · ")],
+    ["Bien recherché", [text(data.wantedPropertyType), data.rooms ? `${text(data.rooms)}${data.roomsMax ? ` à ${text(data.roomsMax)}` : ""} pièces` : "", data.furnished === true ? "meublé" : ""].filter(Boolean).join(" · ")],
     ["Zone", [text(data.preferredLocation), text(data.city)].filter(Boolean).join(" · ")],
     ["Budget", [amount(data.budgetMin), amount(data.budgetMax)].filter(Boolean).join(" – ")],
   ].filter(([, value]) => value).map(([label, value]) => ({ label, value }));
@@ -195,9 +215,10 @@ export async function createFromAssistant(
   if (intent === "create_client") {
     // Never keep an amount the user did not give: "budget ouvert" or a message with no amount means no budget.
     const text = question.toLocaleLowerCase();
-    const withoutPhones = text.replace(/(?:\+|00)?\d[\d .-]{7,}\d/g, " ");
+    // A phone has at least 9 digits: "F3 120 000" is a typology followed by an amount, not a phone.
+    const withoutPhones = text.replace(/(?:\+|00)?\d[\d .-]{7,}\d/g, (match) => match.replace(/\D/g, "").length >= 9 ? " " : match);
     const openBudget = /budget\s+(?:ouvert|libre|illimit|flexible|open)|(?:sans|pas\s+de)\s+budget|open\s+budget|no\s+budget/.test(text);
-    const statesAmount = /\d[\d\s.,]*\s*(?:milliards?|mlyar|mi?ll?ions?|mlyou?n|mds?|m\b|k\b|da\b|dzd|dinars?|€|eur|euros?|\$|usd|centimes?)|(?:milliards?|millions?|مليار|مليون)|\d{4,}/u.test(withoutPhones);
+    const statesAmount = /\d[\d\s.,]*\s*(?:milliards?|mlyar|mi?ll?ions?|mlyou?n|mds?|m(?![²2\w])|k\b|da\b|dzd|dinars?|€|eur|euros?|\$|usd|centimes?|alf\b|alef\b|الف|ألف|دج|دينار)|(?:milliards?|millions?|melyoun|mlyoun|مليار|مليون)|\d{4,}|\d{1,3}(?:[\s.,]\d{3})+/u.test(withoutPhones);
     for (const key of ["budgetMin", "budgetMax"]) {
       if (patch[key] !== undefined && (openBudget || !statesAmount)) delete patch[key];
     }
@@ -306,6 +327,7 @@ export async function createFromAssistant(
     const paths = parsed.success ? [] : parsed.error.issues.map((issue) => String(issue.path[0]));
     if (paths.length || !parsed.success) return missing(paths);
     const result = await createClient(parsed.data);
+    if (result.status === 409) return duplicateClient(scope, parsed.data.phone, result.error?.message);
     if (!result.success || !result.data) return failure(result.error?.message);
     const client = result.data;
     return {

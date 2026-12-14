@@ -11,7 +11,7 @@ globalThis.__analyticsMocks = { model, user: { find: () => ({ select: () => ({ l
 let source = await readFile(new URL('../lib/assistant-analytics.ts', import.meta.url), 'utf8');
 source = source.replace('from "mongoose"', `from ${JSON.stringify(pathToFileURL(require.resolve('mongoose')).href)}`)
   .replace('from "zod"', `from ${JSON.stringify(pathToFileURL(require.resolve('zod')).href)}`)
-  .replace(/import \{ agencyListingsVisibility[^\n]+\n/, 'const agencyListingsVisibility = {}; const isAgencyScope = access => access.role === "ADMIN"; const canReadAssistantSource = () => true;\n')
+  .replace(/import \{ agencyListingsCatalogue[^\n]+\n/, 'const agencyListingsCatalogue = {}; const isAgencyScope = access => access.role === "ADMIN"; const canReadAssistantSource = () => true;\n')
   .replace(/import \{ Client[^\n]+\n/, 'const { model, user: User } = globalThis.__analyticsMocks; const Client=model, FollowUp=model, Listing=model, Negotiation=model, Task=model, Visit=model;\n');
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const { analyticsSchema, runAnalytics } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));

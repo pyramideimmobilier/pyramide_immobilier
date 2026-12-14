@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -59,6 +60,8 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
       wantedPropertyType: client.wantedPropertyType || "",
       wantedLayoutNotation: client.wantedLayoutNotation,
       rooms: client.rooms,
+      roomsMax: client.roomsMax,
+      furnished: client.furnished,
       floorMin: client.floorMin,
       floorMax: client.floorMax,
       preferredLocation: client.preferredLocation || "",
@@ -423,6 +426,34 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
                   />
                 </FormControl>
                 <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="roomsMax"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Pièces maximum (si plusieurs typologies, ex. F3 ou F4)</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    placeholder="Ex: 4"
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="furnished"
+            render={({ field }) => (
+              <FormItem className="flex items-center justify-between rounded-lg border p-3">
+                <FormLabel>Meublé</FormLabel>
+                <Switch checked={field.value ?? false} onCheckedChange={field.onChange} />
               </FormItem>
             )}
           />

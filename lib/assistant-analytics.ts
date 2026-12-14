@@ -1,12 +1,12 @@
 import { Types } from "mongoose";
-import { agencyListingsVisibility, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
+import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { z } from "zod";
 import { Client, FollowUp, Listing, Negotiation, Task, User, Visit } from "@/models";
 
 const period = z.enum(["today", "yesterday", "tomorrow", "week", "last_week", "month", "last_month", "year", "last_year", "all"]);
 const sources = {
   clients: { model: Client, agent: "assignedAgent", dates: ["createdAt", "lastContactedAt"], categories: ["type", "city", "clientTemperature", "pipelineStage", "leadSource", "priceCurrency"], numbers: ["budgetMax", "budgetMin"], distinct: ["_id"] },
-  listings: { model: Listing, agent: "agent", dates: ["createdAt", "updatedAt"], categories: ["status", "propertyType", "location.city", "location.district"], numbers: ["price", "features.area"], distinct: ["_id"] },
+  listings: { model: Listing, agent: "agent", dates: ["createdAt", "updatedAt", "validatedAt", "publishedAt", "archivedAt"], categories: ["status", "validationStatus", "pipelineStatus", "propertyType", "location.city", "location.district"], numbers: ["price", "features.area", "features.roomCount"], distinct: ["_id"] },
   negotiations: { model: Negotiation, agent: "agent", dates: ["createdAt", "closedAt"], categories: ["status"], numbers: ["closingDetails.finalPrice", "commission"], distinct: ["client", "listing"] },
   visits: { model: Visit, agent: "agent", dates: ["scheduledAt", "completedAt", "cancelledAt", "createdAt"], categories: ["status", "outcome"], numbers: [], distinct: ["client", "listing"] },
   followups: { model: FollowUp, agent: "agent", dates: ["createdAt", "reminderAt", "completedAt"], categories: ["status", "type", "context", "channel"], numbers: [], distinct: ["client", "listing"] },
@@ -90,9 +90,13 @@ export async function runAnalytics(queries: Query[], dateRange: (period: Query["
       const unit = monetary ? budgetCurrency || (source === "clients" ? "currency indicated by group" : "DZD") : undefined;
       const dateField = query.dateField || dates[0];
       if (!isDate(dateField)) throw new QueryNotSupported("date field");
-      const match: Record<string, unknown>[] = source === "clients" || source === "listings" ? [{ archived: { $ne: true } }] : [];
+      // Archived records are left out, except when counting archivings (by their archiving date).
+      const archivedOnly = source === "listings" && dateField === "archivedAt";
+      const match: Record<string, unknown>[] = archivedOnly ? [{ archived: true }]
+        : source === "clients" || source === "listings" ? [{ archived: { $ne: true } }] : [];
+      if (source === "listings" && dateField === "publishedAt") match.push({ isPublished: true });
       const catalogue = personal && source === "listings" && (query.listingScope === "agency" || access.role === "VIEWER");
-      if (personal) match.push(catalogue ? agencyListingsVisibility : { [agent]: new Types.ObjectId(access.userId) });
+      if (personal) match.push(catalogue ? agencyListingsCatalogue : { [agent]: new Types.ObjectId(access.userId) });
       const range = dateRange(query.period);
       if (range) match.push({ [dateField]: range });
 

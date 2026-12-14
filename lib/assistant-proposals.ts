@@ -42,12 +42,23 @@ export type VisitProposal = {
 };
 
 const literal = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A neighbourhood written inside the address (« Cité 200 logements, Bir El Djir »). */
+const inAddress = (name: string) => new RegExp(literal(name), "i");
 // Only validated listings may be suggested to a client, whatever the user's role.
 const availableForMatching = (_scope: AssistantScope) => ({
   ...availableAgencyListings,
   ...agencyListingsVisibility,
 });
 const priceText = (price?: number | null) => typeof price === "number" && price > 0 ? `${new Intl.NumberFormat("fr-DZ").format(price)} DA` : undefined;
+
+/** What a client searches, in one line: "Appartement · F2 · Bir El Djir · jusqu’à 60 000 DA". */
+export function clientSearchSummary(client: { wantedPropertyType?: string; rooms?: number; roomsMax?: number; furnished?: boolean; budgetMin?: number; budgetMax?: number; priceCurrency?: string; preferredLocation?: string; city?: string }) {
+  const amount = (value?: number) => typeof value === "number" && value > 0 ? `${new Intl.NumberFormat("fr-DZ").format(value)} ${client.priceCurrency && client.priceCurrency !== "DZD" ? client.priceCurrency : "DA"}` : undefined;
+  const budget = amount(client.budgetMin) && amount(client.budgetMax) ? `${amount(client.budgetMin)} à ${amount(client.budgetMax)}`
+    : amount(client.budgetMax) ? `jusqu’à ${amount(client.budgetMax)}` : amount(client.budgetMin) ? `à partir de ${amount(client.budgetMin)}` : undefined;
+  const rooms = client.rooms ? (client.roomsMax && client.roomsMax > client.rooms ? `F${client.rooms} à F${client.roomsMax}` : `F${client.rooms}`) : undefined;
+  return [client.wantedPropertyType, rooms, client.furnished ? "meublé" : undefined, client.preferredLocation || client.city, budget].filter(Boolean).join(" · ");
+}
 
 export function canPrepareVisitProposals(scope: AssistantScope) {
   return canUseAssistantOperations(scope.role);
@@ -77,14 +88,14 @@ async function searchByCriteria(
   const filters = [
     availableForMatching(scope),
     ...(types.length ? [{ propertyType: { $in: types } }] : []),
-    ...(city ? [{ $or: [{ "location.city": new RegExp(`^${literal(city)}$`, "i") }, { "location.district": new RegExp(`^${literal(city)}$`, "i") }] }] : []),
+    ...(city ? [{ $or: [{ "location.city": new RegExp(`^${literal(city)}$`, "i") }, { "location.district": new RegExp(`^${literal(city)}$`, "i") }, { "location.address": inAddress(city) }] }] : []),
     ...(typeof price === "number" ? [{ price: { $lte: price } }] : []),
     ...(transaction ? [{ status: transaction === "sale" ? "En Vente" : "En Location" }] : []),
     ...(rooms ? [{ $or: [{ "features.roomCount": rooms }, { "features.roomCount": null, "features.bedrooms": rooms }] }] : []),
   ];
   const [listings, total] = await Promise.all([
     Listing.find({ $and: filters }).collation(assistantNameCollation)
-      .select("title referenceCode price status location.city location.district features.area features.etage images")
+      .select("title referenceCode price status location.city location.district location.address features.area features.etage images")
       .sort({ createdAt: -1, _id: 1 }).limit(5).lean(),
     Listing.countDocuments({ $and: filters }),
   ]);
@@ -113,7 +124,7 @@ async function searchByCriteria(
         listing.referenceCode ? `Réf. ${listing.referenceCode}` : undefined,
         typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined,
         typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined,
-        listing.location?.district || listing.location?.city,
+        listing.location?.district || listing.location?.address || listing.location?.city,
         listing.status,
       ].filter(Boolean).join(" · "),
       label: listing.title || listing.referenceCode || "Bien immobilier",
@@ -147,7 +158,7 @@ export async function prepareVisitProposals(
         ? { $or: [{ assignedAgent: scope.userId }, { createdBy: scope.userId }] }
         : { assignedAgent: scope.userId },
     ],
-  }).collation(assistantNameCollation).select("firstName lastName referenceCode phone phone2 city preferredLocation wantedPropertyType budgetMin budgetMax priceCurrency type rooms wantedArea wantedAreaMin floorMin floorMax").limit(2).lean();
+  }).collation(assistantNameCollation).select("firstName lastName referenceCode phone phone2 city preferredLocation wantedPropertyType budgetMin budgetMax priceCurrency type rooms roomsMax furnished wantedArea wantedAreaMin floorMin floorMax").limit(2).lean();
 
   if (!clients.length) return { answer: say("Je n’ai pas trouvé ce client dans vos dossiers actifs.", "I couldn’t find that client in your active records.", "لم أجد هذا الزبون في ملفاتك النشطة.", "Ma l9itch had l’client f dossiers actifs ta3ek.") };
   if (clients.length > 1) return { answer: say("Plusieurs clients correspondent. Précisez le nom complet ou la référence CRM.", "Several clients match. Specify the full name or CRM reference.", "هناك عدة زبائن مطابقين. اكتب الاسم الكامل أو المرجع.", "Kayen plusieurs clients. 3tini l’ism kamel wela la référence CRM.") };
@@ -167,6 +178,8 @@ export async function prepareVisitProposals(
   const district = compareSaved && !options?.city ? client.preferredLocation : undefined;
   const minPrice = compareSaved && !options?.maxPrice && (!client.priceCurrency || client.priceCurrency === "DZD") ? client.budgetMin : undefined;
   const rooms = compareSaved ? client.rooms : undefined;
+  // « F3 ou F4 »: rooms 3 to roomsMax 4.
+  const roomsMax = compareSaved && client.roomsMax && client.rooms && client.roomsMax > client.rooms ? client.roomsMax : undefined;
   if (!specific && (client.budgetMin != null || client.budgetMax != null) && client.priceCurrency && client.priceCurrency !== "DZD") {
     return { answer: say("Le budget est dans une autre devise. Indiquez son équivalent en DZD pour comparer les prix.", "Provide the budget in DZD to compare property prices.", "يرجى تحديد الميزانية بالدينار الجزائري لمقارنة الأسعار.", "3tini l’équivalent ta3 budget b DZD bach ncompari les prix."), clientContextId };
   }
@@ -177,24 +190,28 @@ export async function prepareVisitProposals(
     availableForMatching(scope),
     ...(typeof client.wantedAreaMin === "number" && !specific ? [{ "features.area": { $gte: client.wantedAreaMin } }] : []),
     ...(specific ? [{ $or: [{ referenceCode: specific }, { title: new RegExp(literal(specific), "i") }] }] : []),
-    ...(city ? [{ $or: [{ "location.city": city }, { "location.district": city }] }] : []),
-    ...(districts?.length ? [{ "location.district": { $in: districts } }] : []),
+    ...(city ? [{ $or: [{ "location.city": city }, { "location.district": city }, { "location.address": inAddress(city) }] }] : []),
+    // The property form saves the neighbourhood in Adresse: look there too.
+    ...(districts?.length ? [{ $or: [{ "location.district": { $in: districts } }, ...districts.map((name) => ({ "location.address": inAddress(name) }))] }] : []),
     ...(typeof floorMin === "number" ? [{ "features.etage": { $gte: floorMin } }] : []),
     ...(typeof floorMax === "number" ? [{ "features.etage": { $lte: floorMax } }] : []),
     ...(typeof minPrice === "number" ? [{ price: { $gte: minPrice } }] : []),
     ...(rooms ? [{ $or: [
-      { "features.roomCount": rooms },
-      { "features.roomCount": null, "features.bedrooms": rooms },
+      { "features.roomCount": roomsMax ? { $gte: rooms, $lte: roomsMax } : rooms },
+      { "features.roomCount": null, "features.bedrooms": roomsMax ? { $gte: rooms, $lte: roomsMax } : rooms },
     ] }] : []),
     ...(type ? [{ propertyType: type }] : []),
     ...(typeof price === "number" ? [{ price: { $lte: price } }] : []),
     ...(transaction ? [{ status: transaction === "sale" ? "En Vente" : "En Location" }] : []),
   ];
   const listings = await Listing.find({ $and: filters }).collation(assistantNameCollation)
-    .select("title referenceCode price status location.city location.district features.area features.etage features.roomCount images isPublished")
+    .select("title referenceCode price status location.city location.district location.address features.area features.etage features.roomCount images isPublished")
     .sort({ createdAt: -1, _id: 1 }).limit(3).lean();
+  // "Que cherche RENT-00001 ?": the answer starts with what the client searches.
+  const searches = matchOnly ? clientSearchSummary(client as Parameters<typeof clientSearchSummary>[0]) : "";
+  const searchLine = searches && language === "fr" ? `${clientLabel} cherche : ${searches}.\n` : "";
   if (!listings.length) return {
-    answer: say("Aucun bien disponible ne correspond aux critères renseignés.", "No available property matches the recorded criteria.", "لا يوجد عقار متاح يطابق المعايير المسجلة.", "Ma kayen hata bien disponible ymatchi les critères."),
+    answer: searchLine + say("Aucun bien disponible ne correspond aux critères renseignés.", "No available property matches the recorded criteria.", "لا يوجد عقار متاح يطابق المعايير المسجلة.", "Ma kayen hata bien disponible ymatchi les critères."),
     clientContextId,
   };
 
@@ -205,7 +222,7 @@ export async function prepareVisitProposals(
     return {
       clientContextId,
       visitContext: { clientId: clientContextId, listingId: listings.length === 1 ? String(listings[0]._id) : undefined, pending: false, choices: listings.map((item) => ({ listingId: String(item._id), title: item.title, reference: item.referenceCode })) },
-      answer: say(
+      answer: searchLine + say(
         `Voici ${listings.length} ${pluralize(listings.length, "bien")} ${pluralize(listings.length, "disponible")} pour ${clientLabel} selon les critères de recherche.`,
         `Here are ${listings.length} available property results for ${clientLabel} based on the search criteria.`,
         `هذه نتائج البحث المتاحة لـ ${clientLabel}: ${listings.length}.`,
@@ -219,12 +236,12 @@ export async function prepareVisitProposals(
           listing.referenceCode ? `Réf. ${listing.referenceCode}` : undefined,
           typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined,
           typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined,
-          listing.location?.district || listing.location?.city,
+          listing.location?.district || listing.location?.address || listing.location?.city,
         ].filter(Boolean).join(" · "),
         label: listing.title || listing.referenceCode || "Bien immobilier",
         detail: [
           listing.referenceCode,
-          listing.location?.district || listing.location?.city,
+          listing.location?.district || listing.location?.address || listing.location?.city,
           priceText(listing.price) ?? "Prix non renseigné",
           typeof listing.features?.area === "number" ? `${listing.features.area} m²${size ? ` / ${size} m² recherchés` : ""}` : undefined,
         ].filter(Boolean).join(" · "),
@@ -236,7 +253,7 @@ export async function prepareVisitProposals(
   const phone = [client.phone, client.phone2].map(normalizePhoneKey).find((value) => value && /^\d{8,15}$/.test(value));
   const proposals: VisitProposal[] = listings.map((listing) => {
     const title = listing.title || listing.referenceCode || "Bien immobilier";
-    const location = [listing.location?.district, listing.location?.city].filter(Boolean).filter((value, i, values) => values.indexOf(value) === i).join(", ");
+    const location = [listing.location?.district || listing.location?.address, listing.location?.city].filter(Boolean).filter((value, i, values) => values.indexOf(value) === i).join(", ");
     const amount = priceText(listing.price) ?? "";
     const detail = [location, amount, typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined, typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined, listing.status].filter(Boolean).join(" · ");
     const siteUrl = process.env.NEXT_PUBLIC_SERVER_URL;

@@ -93,6 +93,12 @@ function getAreaScore(listing: Listing, client: Client): number {
   return 0;
 }
 
+/** A client wanting F3 ou F4 (rooms 3, roomsMax 4) accepts both; a single rooms value is exact. */
+function roomsFit(count: number | undefined, client: Client) {
+  if (count === undefined || client.rooms === undefined) return false;
+  return client.roomsMax !== undefined && client.roomsMax > client.rooms ? count >= client.rooms && count <= client.roomsMax : count === client.rooms;
+}
+
 function scoreListing(listing: Listing, client: Client): number {
   let score = 0;
 
@@ -121,10 +127,12 @@ function scoreListing(listing: Listing, client: Client): number {
 
   if (
     client.rooms !== undefined &&
-    (listing.features.roomCount ?? listing.features.bedrooms) === client.rooms
+    roomsFit(listing.features.roomCount ?? listing.features.bedrooms, client)
   ) {
     score += 3;
   }
+
+  if (client.furnished && listing.features.furnished) score += 1;
 
   if (client.wantedLayoutNotation && listing.features.layoutNotation === client.wantedLayoutNotation) {
     score += 1;
@@ -171,10 +179,12 @@ function scoreClient(
 
   if (
     client.rooms !== undefined &&
-    (listing.features.roomCount ?? listing.features.bedrooms) === client.rooms
+    roomsFit(listing.features.roomCount ?? listing.features.bedrooms, client)
   ) {
     score += 3;
   }
+
+  if (client.furnished && listing.features.furnished) score += 1;
 
 
   if (client.wantedLayoutNotation && listing.features.layoutNotation === client.wantedLayoutNotation) {

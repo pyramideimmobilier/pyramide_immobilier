@@ -28,6 +28,8 @@ export type ClientInput = {
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
   rooms?: number;
+  roomsMax?: number;
+  furnished?: boolean;
   floorMin?: number;
   floorMax?: number;
   preferredLocation?: string;
@@ -56,6 +58,8 @@ export type ClientUpdateInput = {
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
   rooms?: number;
+  roomsMax?: number;
+  furnished?: boolean;
   floorMin?: number;
   floorMax?: number;
   preferredLocation?: string;

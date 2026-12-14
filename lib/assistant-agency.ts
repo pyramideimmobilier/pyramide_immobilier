@@ -24,9 +24,12 @@ import { VISIT_SLOT_MS } from "@/lib/visit-slot";
 import { z } from "zod";
 import { Client, DailyReport, FollowUp, Listing, Negotiation, Task, User, Visit } from "@/models";
 
-import { agencyListingsVisibility, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
+import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
+import { clientSearchQuestion, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
+
+const pipelineIntents = ["visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal"];
 
 import { prepareVisitProposals, proposalInput } from "@/lib/assistant-proposals";
 
@@ -144,7 +147,7 @@ Fields:
 - calendarDay: for a planning or visit lookup on an explicit calendar date, supply YYYY-MM-DD, using the year of todayInAlgiers when omitted. Choose visits for a planning request. Use status SCHEDULED for planned visits unless a different status is explicitly requested.
 - period: today, yesterday, tomorrow, week, last_week, month, last_month, year, last_year or all. Preserve financial periods and distinguish colloquial expressions about making money from counts of CRM records.
 
-For custom analytical requests, use intent analytics with queries (1 to 4 read-only aggregations). Compose them rather than looking for an exact predefined report. Use analytics for averages, counts across multiple sources, and custom non-financial breakdowns. Closed-deal counts, transaction amounts and recorded commission reports/comparisons use sales_history, including comparisons of all or selected agents and separation of sales and rentals; analytics cannot join listing fields onto negotiations. Only use analytics when its exact supported fields and filters express every requested constraint. For the average commission per closed deal, use operation average, field commission, source negotiations, and status DEAL_DONE. Example structure: {"source":"clients","operation":"count","group":"leadSource","period":"month","dateField":"createdAt","filters":[{"field":"clientTemperature","op":"eq","value":"HOT"}]}. Each query has source, operation (count, sum, average, distinct), optional field, group (agent or a category), agents (list of names for a restricted scope), period as above, optional dateField, filters (field, op eq for categorical values, gte or lte for numeric fields, missing for date/category), and order (desc/asc). These are exact CRM field identifiers: ${analyticsInstructions}. Use actual values from the request, do not invent filters. Use status DEAL_DONE and closedAt for metrics on closed deals; never count open deals as sales. Use existing specialized reports when they fit such as sales rankings and client lists.
+For custom analytical requests, use intent analytics with queries (1 to 4 read-only aggregations). Compose them rather than looking for an exact predefined report. Use analytics for averages, counts across multiple sources, and custom non-financial breakdowns. Closed-deal counts, transaction amounts and recorded commission reports/comparisons use sales_history, including comparisons of all or selected agents and separation of sales and rentals; analytics cannot join listing fields onto negotiations. Only use analytics when its exact supported fields and filters express every requested constraint. For the average commission per closed deal, use operation average, field commission, source negotiations, and status DEAL_DONE. Example structure: {"source":"clients","operation":"count","group":"leadSource","period":"month","dateField":"createdAt","filters":[{"field":"clientTemperature","op":"eq","value":"HOT"}]}. Each query has source, operation (count, sum, average, distinct), optional field, group (agent or a category), agents (list of names for a restricted scope), period as above, optional dateField, filters (field, op eq for categorical values, gte or lte for numeric fields, missing for date/category), and order (desc/asc). These are exact CRM field identifiers: ${analyticsInstructions}. Use actual values from the request, do not invent filters. Use status DEAL_DONE and closedAt for metrics on closed deals; never count open deals as sales. Properties, products or listings (biens, produits, annonces) that were validated or approved (validés, approuvés) in a period are NOT closed deals: count them with analytics, source listings, dateField validatedAt (set while a property is validated or approved), never with sales_history or negotiations. Only sold, rented or closed deals (vendus, loués, affaires conclues) use sales_history. Published properties use dateField publishedAt; archived properties use dateField archivedAt; properties awaiting validation use filter validationStatus NEUTRAL; the stage of a property is pipelineStatus (PHOTO_VISIT_PENDING, ACTIVE, UNDER_NEGOTIATION, CLOSING, SOLD); features.roomCount is the number of rooms (F3 = 3). Use existing specialized reports when they fit such as sales rankings and client lists.
 Omit unspecified filters. Use unsupported for requests outside the available CRM tools, unsupported filters or unsupported periods. Never invent a name, filter, database command or result.`;
 
 const nullableText = { type: ["string", "null"] };
@@ -204,6 +207,7 @@ async function interpretReadReport(question: string, history: string[], access: 
     `Classify the latest CRM request by its actual capability, not by a word shared with earlier messages. Return one JSON object. intent must be one of ${datasets.join(", ")}, or other. The language field is REQUIRED and MUST match the latest message (English=en, French=fr, Arabic=ar, Algerian Darija/Arabizi=darija), regardless of UI or history language. Use null for absent nullable fields and false for absent boolean fields. Read fields: language (fr/en/ar/darija), own, addedByMe, latest, agent, groupByAgent, client, city, count, contact, status, calendarDay, period, inactivity, unfollowedSince, unfollowedUntil. ` +
     "latest: for the most recent, newest or last added client(s) set latest to the requested number, 1 for a singular request (the last client, le dernier client); otherwise null. addedByMe: true only when the user asks about clients they themselves added, created or entered (I added, j'ai ajouté, zedt); it refers to who created the record, not to the assigned agent. Without such wording (the last client added, le dernier client ajouté) addedByMe is false and own stays false unless they say my/mes. A request for my N last clients (mes 5 derniers clients) uses own true and latest N. " + `Never classify a requested write as a read-only list merely because its capability is not a report. ` +
     "sales_history is the authoritative report for closed-deal counts, transaction amounts and recorded commissions, including agent comparisons, combinations of these measures and sale/rental separation. ALWAYS choose sales_history instead of analytics for those reports; set groupByAgent=true for agent comparisons. It reads closed deals including archived properties: sales of an agent during a calendar month/year, who sold a property reference, historical commissions or past transactions. Set agent to the named agent, listingQuery to the exact property reference, closedSince and closedUntil YYYY-MM-DD to the first and last inclusive days of an explicit period. Preserve both month and year from the request, use period for relative dates. Never confuse a question about a past sale with an action to close a deal. " +
+    "Properties, products or listings (biens, produits, annonces) that were validated or approved (validés, approuvés) in a period are NOT closed deals: count them with analytics, source listings, dateField validatedAt (set while a property is validated or approved), never with sales_history or negotiations. Only sold, rented or closed deals (vendus, loués, affaires conclues) use sales_history. " +
     "visit_feedback records the client’s reaction after a visit and/or schedules their next follow-up. For that intent provide pipeline: outcome INTERESTED/NOT_INTERESTED/UNDECIDED, note a faithful summary, reminderHours a relative number of hours or reminderDate YYYY-MM-DD plus reminderTime HH:mm. Do not invent values. approve_negotiation validates a pending negotiation (manager only); begin_closing starts closing an active negotiation; record_deposit records an explicitly received deposit with depositAmount DZD, paymentDate YYYY-MM-DD and paymentMethod Espèces/Versement/Chèque, never performs payment. open_negotiation creates a new negotiation for an explicitly requested client/property; it is a write, never a negotiations report. close_deal closes an existing negotiation: pipeline.finalPrice is DZD and pipeline.commissionPercentage a percentage. For these actions identify client by explicit phone/name/reference, and listingQuery by an explicit property reference; omit context identifiers not stated. " +
     "archive_requests only LISTS pending archiving requests. archive_client requests archiving ONE existing client (identify in client); archive_listing requests archiving ONE property (listingQuery). A user asking to submit an archive request is asking for archive_client/archive_listing, NOT to review or list requests. approve_archive and reject_archive are management decisions on an ALREADY pending archive request: set requestTarget to its exact client/property reference or request ID, archiveEntity CLIENT/LISTING when known, archiveReason to the user-provided reason/note. New-property review is separate: pending_listings lists properties awaiting final validation; validate_listing accepts a new property and generates its CRM reference; reject_listing returns a property to NEUTRAL/unvalidated, never archives it. For these operations set listingQuery to the exact provided title/reference/ID. Only use approve_archive/reject_archive when the request is explicitly about ARCHIVING, never for validation of a newly added property. " +
     "For other capabilities choose their matching intent (create_client, create_listing, property_match, confirm_visit, reschedule_visit, cancel_visit, client_message, etc.); use other only when none fits. Client inactivity or lack of follow-up ALWAYS uses unfollowed, never the ordinary clients list. For a duration provide inactivity={amount:number,unit:days/weeks/months/years}. It measures elapsed time without contact, not the client's creation period. " +
@@ -251,24 +255,34 @@ async function interpretQuestion(question: string, history: string[], access: As
       if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
     }
   }
-  try {
-    const report = await interpretReadReport(question, history, access, clientContextId, visit, pipelineContext, lastAssistantAnswer);
-    if (report) return report;
-  } catch (error) {
-    if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
+  // Fewer tokens per question: a creation goes straight to the planner, and the planner only gets the
+  // creation and negotiation instructions when the question needs them.
+  const creationLikely = Boolean(draft) || looksLikeCreation(question, Boolean(explicitPhoneIn(question)));
+  const pipelineLikely = Boolean(pipelineContext) || looksLikePipeline(question);
+  if (!creationLikely) {
+    try {
+      const report = await interpretReadReport(question, history, access, clientContextId, visit, pipelineContext, lastAssistantAnswer);
+      if (report) return report;
+    } catch (error) {
+      if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
+    }
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const correction = attempt ? "\nReturn only a valid JSON object. Prefer sales_history for closed-deal transaction/commission reports and agent comparisons with sales/rentals separated. Otherwise check whether the requested calculations can be expressed with analytics before declaring them unsupported. Never invent filters or join fields from a different source. When using analytics, supply its queries array. Use only the enumerated values and exact field identifiers." : "";
       const accessInstructions = isAgencyScope(access) ? "" : `\nThis user has a personal profile. For requests about their own records omit agent, groupByAgent and any agents array. For the shared agency property catalogue use listings with listingScope agency, otherwise own. Apply listingScope also to each analytics query for listings. For other employees, agency-wide client or financial data, or requests to bypass role access, return intent restricted. A request for their own sales is allowed; select rankBy sales without grouping or naming another agent.`;
       const assistantInstructions = canUseAssistantOperations(access.role) ? "\nVisit booking for another agent is allowed for accessible clients. Use confirm_visit, assignVisit and visitAgent as appropriate; never use restricted for this task. Creation intents are also allowed." : "";
-      const raw = await askModel(plannerInstructions + personalInstructions + accessInstructions + assistantInstructions + creationInstructions + pipelineInstructions + correction, { earlierQuestions: history, lastAssistantAnswer, latestQuestion: question, profile: access.role, creationDraft: draft, pipelineContext, currentClientKnown: Boolean(clientContextId),
+      const full = attempt > 0;
+      const raw = await askModel(plannerInstructions + personalInstructions + accessInstructions + assistantInstructions + (full || creationLikely ? creationInstructions : "") + (full || pipelineLikely ? pipelineInstructions : "") + correction, { earlierQuestions: history, lastAssistantAnswer, latestQuestion: question, profile: access.role, creationDraft: draft, pipelineContext, currentClientKnown: Boolean(clientContextId),
         todayInAlgiers: formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd"),
         visitContext: { clientKnown: Boolean(visit?.clientId), propertyKnown: Boolean(visit?.listingId), propertyChoices: visit?.choices, pendingConfirmation: Boolean(visit?.pending), pendingReschedule: Boolean(visit?.reschedulePending), suppliedDate: visit?.date, suppliedTime: visit?.time },
       });
       const plan = agencyPlanSchema.parse(JSON.parse(raw));
       if (!isAgencyScope(access) && plan.intent === "listings" && !plan.listingScope) throw new AssistantUnavailable("invalid");
       if (plan.intent === "analytics" && !plan.queries) throw new AssistantUnavailable("invalid");
+      // A creation or negotiation chosen without its instructions: ask again with the full prompt.
+      const needsFull = (!creationLikely && (creationIntents as readonly string[]).includes(plan.intent)) || (!pipelineLikely && pipelineIntents.includes(plan.intent));
+      if (!full && needsFull) continue;
       if (plan.intent !== "unsupported" || attempt) return plan;
     } catch (error) {
       const failure = error instanceof AssistantUnavailable ? error : new AssistantUnavailable("invalid");
@@ -401,6 +415,26 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
     return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
+  // « Combien de biens validés / publiés / en attente… » (French or Darija): the fixed word table decides, without the model.
+  const stat = draft ? null : listingStatQuestion(question);
+  if (stat && stat.state !== "deals") return { ...await countListingsByState(access, stat.state, stat.period), conversationTitle: titleForAssistantIntent("listings"), interpretation: "ai" as const };
+  if (stat?.state === "deals") {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
+    const plan = agencyPlanSchema.parse({ intent: "sales_history", language, period: stat.period });
+    return { ...await answerSalesHistory(access, { ...plan, range: periodBounds(plan.period, new Date()) ?? undefined }), conversationTitle: titleForAssistantIntent("sales_history"), interpretation: "ai" as const };
+  }
+  // « Combien de nouveaux clients ce mois » and « que cherche BUY-00001 » (French or Darija): fixed words, no model.
+  const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
+  const newClients = draft ? null : newClientsQuestion(question);
+  if (newClients) {
+    const plan = agencyPlanSchema.parse({ intent: "clients", count: true, language, period: newClients.period });
+    return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("clients") };
+  }
+  const searched = draft ? null : clientSearchQuestion(question, Boolean(clientContextId));
+  if (searched !== null) {
+    const plan = agencyPlanSchema.parse({ intent: "property_match", language, ...(searched ? { client: searched } : { useClientContext: true }) });
+    return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("property_match") };
+  }
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
   const explicitClientPhone = explicitPhoneIn(question);
@@ -421,6 +455,47 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   }
   const result = await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext);
   return { ...result, conversationTitle: titleForAssistantIntent(plan.intent) };
+}
+
+const statePhrases: Record<Exclude<ListingState, "deals">, { one: string; many: string; date: string }> = {
+  validated: { one: "bien validé ou approuvé", many: "biens validés ou approuvés", date: "selon la date de validation" },
+  published: { one: "bien publié", many: "biens publiés", date: "selon la date de publication" },
+  active: { one: "bien disponible (en vente ou en location)", many: "biens disponibles (en vente ou en location)", date: "selon la date d’ajout" },
+  pending: { one: "bien en attente de validation", many: "biens en attente de validation", date: "selon la date d’ajout" },
+  archived: { one: "bien archivé", many: "biens archivés", date: "selon la date d’archivage" },
+};
+const periodPhrases: Record<StatPeriod, string> = {
+  today: "aujourd’hui", yesterday: "hier", week: "cette semaine", last_week: "la semaine dernière",
+  month: "ce mois-ci", last_month: "le mois dernier", year: "cette année", all: "",
+};
+
+/** Counts properties by state from the fixed word table: same answer in French or Darija, no model call. */
+async function countListingsByState(access: AssistantScope, state: Exclude<ListingState, "deals">, period: StatPeriod) {
+  const range = periodBounds(period, new Date());
+  const scope = isAgencyScope(access) ? {} : { agent: access.userId };
+  const live = { archived: { $ne: true } };
+  const filters: Record<typeof state, { filter: Record<string, unknown>; when: string }> = {
+    validated: { filter: { ...live, validationStatus: { $in: ["APPROVED", "VALIDATED"] }, validatedAt: { $exists: true } }, when: "validatedAt" },
+    published: { filter: { ...live, isPublished: true }, when: "publishedAt" },
+    active: { filter: { ...live, isValidated: true, status: { $in: ["En Vente", "En Location"] } }, when: "createdAt" },
+    pending: { filter: { ...live, validationStatus: "NEUTRAL" }, when: "createdAt" },
+    archived: { filter: { archived: true }, when: "archivedAt" },
+  };
+  const { filter, when } = filters[state];
+  const match = { ...scope, ...filter, ...(range ? { [when]: range } : {}) };
+  const total = await Listing.countDocuments(match);
+  const phrase = statePhrases[state];
+  const detail = state === "validated" && total
+    ? ` (${await Listing.countDocuments({ ...match, validationStatus: "VALIDATED" })} validés, ${await Listing.countDocuments({ ...match, validationStatus: "APPROVED" })} approuvés)`
+    : "";
+  const whose = isAgencyScope(access) ? "" : " parmi vos biens";
+  const when_ = periodPhrases[period];
+  const sentence = `${total} ${total === 1 ? phrase.one : phrase.many}${when_ ? ` ${when_}` : ""}${whose}${detail}${range ? `, ${phrase.date}` : ""}.`;
+  return {
+    answer: sentence,
+    moreHref: "/dashboard/listings",
+    verifiedReport: true,
+  };
 }
 
 async function executeAgencyQuestion(plan: z.infer<typeof agencyPlanSchema>, question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext) {
@@ -696,21 +771,25 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   }
 
   if (plan.intent === "listings") {
-    const filter = { archived: { $ne: true }, ...(catalogue ? agencyListingsVisibility : agentFilter), ...dateFilter("createdAt"), ...state(["En Vente", "En Location", "Vendu", "Loué", "Retiré"]),
+    const filter = { archived: { $ne: true }, ...(catalogue ? agencyListingsCatalogue : agentFilter), ...dateFilter("createdAt"), ...state(["En Vente", "En Location", "Vendu", "Loué", "Retiré"]),
       $and: [
-        ...(plan.city ? [{ $or: [{ "location.city": literal(plan.city) }, { "location.district": literal(plan.city) }] }] : []),
+        ...(plan.city ? [{ $or: [{ "location.city": literal(plan.city) }, { "location.district": literal(plan.city) }, { "location.address": literal(plan.city) }] }] : []),
         ...(plan.listingQuery ? [{ $or: [{ title: literal(plan.listingQuery) }, { referenceCode: plan.listingQuery }] }] : []),
       ],
     };
     if (!filter.$and.length) delete (filter as Partial<typeof filter>).$and;
     const label = say("Biens", "Properties", "العقارات", "Biens");
     if (plan.count) return report(label, [], await Listing.countDocuments(filter));
-    const rows = await Listing.find(filter).select("title referenceCode status price location.city location.district agent").sort({ createdAt: -1 }).lean();
-    return report(label, rows.map((row) => ({
+    // At most 20 properties in the answer; the full list is one click away.
+    const [total, rows] = await Promise.all([
+      Listing.countDocuments(filter),
+      Listing.find(filter).select("title referenceCode status price location.city location.district location.address agent").sort({ createdAt: -1 }).limit(20).lean(),
+    ]);
+    return { ...report(label, rows.map((row) => ({
       label: row.title || row.referenceCode || label,
-      detail: [row.status, row.location?.district || row.location?.city, typeof row.price === "number" ? money.format(row.price) : undefined, catalogue ? undefined : owner(row.agent)].filter(Boolean).join(" · "),
+      detail: [row.status, row.location?.district || row.location?.address || row.location?.city, typeof row.price === "number" ? money.format(row.price) : undefined, catalogue ? undefined : owner(row.agent)].filter(Boolean).join(" · "),
       href: `/dashboard/listings/${row._id}`,
-    })));
+    })), total), ...(total > rows.length ? { moreHref: "/dashboard/listings" } : {}) };
   }
 
   if (plan.intent === "visits" || plan.intent === "followups" || plan.intent === "negotiations" || plan.intent === "tasks" || plan.intent === "activity") {
@@ -722,6 +801,9 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       activity: { model: DailyReport, when: "date", statuses: [], label: say("Rapports d’activité", "Activity reports", "تقارير النشاط", "Rapports d’activité"), url: "/dashboard/team-report" },
     };
     const { model, when, statuses, label, url } = queries[plan.intent];
+    // Relances are read over the last 3 months only: say so instead of cutting silently.
+    const withWindowNote = <T extends { answer: string }>(result: T): T => plan.intent !== "followups" ? result
+      : { ...result, answer: `${result.answer}\n${say("Seulement les relances des 3 derniers mois.", "Only follow-ups from the last 3 months.", "فقط متابعات آخر 3 أشهر.", "Ghir les relances ta3 akher 3 chhour.")}` };
     const relatedClients = plan.client && plan.intent !== "activity"
       ? await Client.find({ ...clientIdentityFilter(plan.client), ...(personal ? { assignedAgent: access.userId } : {}) }).collation(assistantNameCollation).select("_id").lean()
       : undefined;
@@ -737,7 +819,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     };
     if (plan.count) {
       const total = await model.countDocuments(filter);
-      return plan.intent === "visits" ? { answer: visitSummary(total) } : report(label, [], total);
+      return plan.intent === "visits" ? { answer: visitSummary(total) } : withWindowNote(report(label, [], total));
     }
     const query = model.find(filter).sort({ [when]: plan.intent === "visits" ? 1 : -1 });
     if (plan.intent === "visits" || plan.intent === "negotiations") query.populate("listing", "title referenceCode");
@@ -773,7 +855,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       const warning = say("Des visites se chevauchent.", "Some visits overlap.", "بعض الزيارات متداخلة.", "Kayen visites li yetdakhlou.");
       return { answer: visitSummary(rows.length) + (overlap ? `\n${warning}` : ""), records };
     }
-    return report(label, rows.map((row) => {
+    return withWindowNote(report(label, rows.map((row) => {
       const client = [row.client?.firstName, row.client?.lastName].filter(Boolean).join(" ");
       const activity = plan.intent === "activity" ? [
         `${row.newClientsCount ?? 0} ${say("nouveaux clients", "new clients", "زبائن جدد", "clients jdad")}`,
@@ -786,7 +868,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
         detail: [stamp(row[when] as Date | undefined), row.status, owner(row.agent), client, ...activity].filter(Boolean).join(" · "),
         href: plan.intent === "negotiations" ? `${url}/${row._id}` : url,
       };
-    }));
+    })));
   }
 
   if (plan.intent === "revenue") {

@@ -12,6 +12,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   if (!Types.ObjectId.isValid(id)) return NextResponse.json({ error: "Client introuvable." }, { status: 404 });
   const criteria = await Client.findOne({ _id: id, ...(isAgencyScope(scope) ? {} : scope.role === "ASSISTANT" ? { $or: [{ assignedAgent: user._id }, { createdBy: user._id }] } : { assignedAgent: user._id }) })
-    .select("type city preferredLocation wantedPropertyType budgetMin budgetMax priceCurrency wantedArea wantedAreaMin rooms floorMin floorMax -_id").lean();
+    .select("type city preferredLocation wantedPropertyType budgetMin budgetMax priceCurrency wantedArea wantedAreaMin rooms roomsMax furnished floorMin floorMax -_id").lean();
   return criteria ? NextResponse.json({ criteria }, { headers: { "Cache-Control": "private, no-store" } }) : NextResponse.json({ error: "Client introuvable." }, { status: 404 });
 }
