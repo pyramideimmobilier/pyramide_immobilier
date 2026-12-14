@@ -129,6 +129,36 @@ const phones = [
   ["darija", "numero ta3o 0770112233", "0770112233"],
 ];
 
+// [language, phrase, period of new clients or null]
+const newClients = [
+  ["fr", "combien de nouveaux clients ce mois ?", "month"],
+  ["fr", "combien de clients ajoutés cette semaine", "week"],
+  ["fr", "nombre de nouveaux clients le mois dernier", "last_month"],
+  ["fr", "combien de nouveaux biens ce mois", null],
+  ["fr", "ajoute un nouveau client acheteur F3", null],
+  ["darija", "ch7al men client jdid had simana", "week"],
+  ["darija", "chhal men client jdid had chhar", "month"],
+  ["darija", "chhal tzadou clients had chhar", "month"],
+  ["darija", "شحال من زبون جديد هذا الشهر", "month"],
+  ["darija", "قداش من زبائن جداد هاد السيمانة", "week"],
+  ["darija", "zid client jdid yechri F3", null],
+];
+// [language, phrase, has a client in the conversation, reference ("" = conversation client) or null]
+const clientSearches = [
+  ["fr", "que cherche BUY-00001 ?", false, "BUY-00001"],
+  ["fr", "qu'est-ce que recherche rent-01723", false, "RENT-01723"],
+  ["fr", "il cherche quoi ?", true, ""],
+  ["fr", "il cherche quoi ?", false, null],
+  ["fr", "propose des biens à BUY-00001 qui cherche un F3", false, null],
+  ["fr", "je cherche un F3 à Oran", false, null],
+  ["darija", "wach yhawes BUY-00001 ?", false, "BUY-00001"],
+  ["darija", "chno yhawes RENT-01723", false, "RENT-01723"],
+  ["darija", "wach rah yhawes", true, ""],
+  ["darija", "واش يحوس BUY-00001", false, "BUY-00001"],
+  ["darija", "شنو يحوس", true, ""],
+  ["darija", "proposili des biens l BUY-00001 yhawes 3la F2", false, null],
+];
+
 const results = { fr: [0, 0], darija: [0, 0] };
 let failures = [];
 const check = (language, label, got, want) => {
@@ -155,6 +185,12 @@ test("a budget is kept only when an amount is written", () => {
 test("client type and lead source", () => {
   for (const [language, phrase, want] of types) check(language, phrase, checks.typeOf(phrase), want);
   for (const [language, phrase, want] of sources) check(language, phrase, checks.sourceOf(phrase), want);
+});
+test("new clients counted without the model", () => {
+  for (const [language, phrase, want] of newClients) check(language, phrase, words.newClientsQuestion(phrase)?.period ?? null, want);
+});
+test("a client's search answered without the model", () => {
+  for (const [language, phrase, context, want] of clientSearches) check(language, phrase, words.clientSearchQuestion(phrase, context), want);
 });
 test("phone found in the message", () => {
   for (const [language, phrase, want] of phones) check(language, phrase, phone.explicitPhoneIn(phrase), want);

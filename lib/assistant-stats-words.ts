@@ -59,3 +59,31 @@ export function looksLikeCreation(question: string, hasPhone: boolean) {
 export function looksLikePipeline(question: string) {
   return pipelineWords.test(plainWords(question));
 }
+
+const clientWords = /\b(?:clients?|clientes?|acheteurs?|locataires?|prospects?|kliyan|klyan|clyan|zbayen|zboun|zbon)\b|زبون|زباين|زبائن|كليان|عملاء|عميل/u;
+const newWords = /\b(?:nouveaux?|nouvelles?|new|ajoutes?|ajoutees?|enregistres?|inscrits?|jdid|jdida|jdad|jdod|tzadou|tzadu|tzado|tsajlou|tsajlo|dakhlou)\b|جديد|جدد|جداد|تزادو|تسجلو|دخلو/u;
+
+/** « combien de nouveaux clients ce mois », « ch7al men client jdid had simana », « شحال من زبون جديد هذا الشهر ». */
+export function newClientsQuestion(question: string): { period: StatPeriod } | null {
+  const text = plainWords(question);
+  if (!countWords.test(text) || !clientWords.test(text) || !newWords.test(text) || listingWords.test(text)) return null;
+  return { period: periodWords.find(([, words]) => words.test(text))?.[0] ?? "all" };
+}
+
+const searchWords = /\b(?:cherche\w*|recherche\w*|veut|voudrait|souhaite|besoin|looking|yhawes|yhaws|yhawas|ydawer|ydawar|ydour|bgha|yebghi|yabghi|ybghi|critere\w*)\b|يحوس|يدور|يبحث|يبغي|حاب|بغا/u;
+const proposalWords = /\b(?:propos\w*|envoi\w*|envoy\w*|ab3at|ba3at|sift|siftlou|ajout\w*|zid|sajel|visite\w*|rdv|message|appel\w*)\b|ابعث|اقترح|زيد|سجل/u;
+const askWhat = /\b(?:quoi|que|qu|quel|quelle|quels|chno|chnou|chnowa|wach|ach|wech|chkoun|what)\b|شنو|واش|اش|ماذا|وش/u;
+
+/**
+ * « que cherche BUY-00001 ? », « wach yhawes BUY-00001 », « il cherche quoi ? » (client of the conversation):
+ * the client's own search, not a list of the agency's properties. Returns the reference, or "" for the
+ * client of the conversation; null when the question asks something else.
+ */
+export function clientSearchQuestion(question: string, hasClientContext: boolean): string | null {
+  const reference = question.match(/\b(?:BUY|RENT|SELL|INV|INT)-\d{3,}\b/i)?.[0].toUpperCase();
+  const text = plainWords(question);
+  if (!searchWords.test(text) || proposalWords.test(text)) return null;
+  if (reference) return text.trim().split(" ").length <= 8 ? reference : null;
+  // Without a reference: only a short « il cherche quoi » about the client already discussed.
+  return hasClientContext && askWhat.test(text) && text.trim().split(" ").length <= 6 ? "" : null;
+}

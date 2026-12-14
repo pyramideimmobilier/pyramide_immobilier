@@ -27,7 +27,7 @@ import { Client, DailyReport, FollowUp, Listing, Negotiation, Task, User, Visit 
 import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
-import { listingStatQuestion, looksLikeCreation, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
+import { clientSearchQuestion, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
 
 const pipelineIntents = ["visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal"];
 
@@ -422,6 +422,18 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
     const plan = agencyPlanSchema.parse({ intent: "sales_history", language, period: stat.period });
     return { ...await answerSalesHistory(access, { ...plan, range: periodBounds(plan.period, new Date()) ?? undefined }), conversationTitle: titleForAssistantIntent("sales_history"), interpretation: "ai" as const };
+  }
+  // « Combien de nouveaux clients ce mois » and « que cherche BUY-00001 » (French or Darija): fixed words, no model.
+  const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
+  const newClients = draft ? null : newClientsQuestion(question);
+  if (newClients) {
+    const plan = agencyPlanSchema.parse({ intent: "clients", count: true, language, period: newClients.period });
+    return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("clients") };
+  }
+  const searched = draft ? null : clientSearchQuestion(question, Boolean(clientContextId));
+  if (searched !== null) {
+    const plan = agencyPlanSchema.parse({ intent: "property_match", language, ...(searched ? { client: searched } : { useClientContext: true }) });
+    return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("property_match") };
   }
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
