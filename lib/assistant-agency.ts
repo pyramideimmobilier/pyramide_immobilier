@@ -27,6 +27,7 @@ import { Client, DailyReport, FollowUp, Listing, Negotiation, Task, User, Visit 
 import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
+import { listingStatQuestion, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
 
 import { prepareVisitProposals, proposalInput } from "@/lib/assistant-proposals";
 
@@ -402,6 +403,14 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
     return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
+  // « Combien de biens validés / publiés / en attente… » (French or Darija): the fixed word table decides, without the model.
+  const stat = draft ? null : listingStatQuestion(question);
+  if (stat && stat.state !== "deals") return { ...await countListingsByState(access, stat.state, stat.period), conversationTitle: titleForAssistantIntent("listings"), interpretation: "ai" as const };
+  if (stat?.state === "deals") {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
+    const plan = agencyPlanSchema.parse({ intent: "sales_history", language, period: stat.period });
+    return { ...await answerSalesHistory(access, { ...plan, range: periodBounds(plan.period, new Date()) ?? undefined }), conversationTitle: titleForAssistantIntent("sales_history"), interpretation: "ai" as const };
+  }
   const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
 
   const explicitClientPhone = explicitPhoneIn(question);
@@ -422,6 +431,47 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   }
   const result = await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext);
   return { ...result, conversationTitle: titleForAssistantIntent(plan.intent) };
+}
+
+const statePhrases: Record<Exclude<ListingState, "deals">, { one: string; many: string; date: string }> = {
+  validated: { one: "bien validé ou approuvé", many: "biens validés ou approuvés", date: "selon la date de validation" },
+  published: { one: "bien publié", many: "biens publiés", date: "selon la date de publication" },
+  active: { one: "bien disponible (en vente ou en location)", many: "biens disponibles (en vente ou en location)", date: "selon la date d’ajout" },
+  pending: { one: "bien en attente de validation", many: "biens en attente de validation", date: "selon la date d’ajout" },
+  archived: { one: "bien archivé", many: "biens archivés", date: "selon la date d’archivage" },
+};
+const periodPhrases: Record<StatPeriod, string> = {
+  today: "aujourd’hui", yesterday: "hier", week: "cette semaine", last_week: "la semaine dernière",
+  month: "ce mois-ci", last_month: "le mois dernier", year: "cette année", all: "",
+};
+
+/** Counts properties by state from the fixed word table: same answer in French or Darija, no model call. */
+async function countListingsByState(access: AssistantScope, state: Exclude<ListingState, "deals">, period: StatPeriod) {
+  const range = periodBounds(period, new Date());
+  const scope = isAgencyScope(access) ? {} : { agent: access.userId };
+  const live = { archived: { $ne: true } };
+  const filters: Record<typeof state, { filter: Record<string, unknown>; when: string }> = {
+    validated: { filter: { ...live, validationStatus: { $in: ["APPROVED", "VALIDATED"] }, validatedAt: { $exists: true } }, when: "validatedAt" },
+    published: { filter: { ...live, isPublished: true }, when: "publishedAt" },
+    active: { filter: { ...live, isValidated: true, status: { $in: ["En Vente", "En Location"] } }, when: "createdAt" },
+    pending: { filter: { ...live, validationStatus: "NEUTRAL" }, when: "createdAt" },
+    archived: { filter: { archived: true }, when: "archivedAt" },
+  };
+  const { filter, when } = filters[state];
+  const match = { ...scope, ...filter, ...(range ? { [when]: range } : {}) };
+  const total = await Listing.countDocuments(match);
+  const phrase = statePhrases[state];
+  const detail = state === "validated" && total
+    ? ` (${await Listing.countDocuments({ ...match, validationStatus: "VALIDATED" })} validés, ${await Listing.countDocuments({ ...match, validationStatus: "APPROVED" })} approuvés)`
+    : "";
+  const whose = isAgencyScope(access) ? "" : " parmi vos biens";
+  const when_ = periodPhrases[period];
+  const sentence = `${total} ${total === 1 ? phrase.one : phrase.many}${when_ ? ` ${when_}` : ""}${whose}${detail}${range ? `, ${phrase.date}` : ""}.`;
+  return {
+    answer: sentence,
+    moreHref: "/dashboard/listings",
+    verifiedReport: true,
+  };
 }
 
 async function executeAgencyQuestion(plan: z.infer<typeof agencyPlanSchema>, question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext) {
