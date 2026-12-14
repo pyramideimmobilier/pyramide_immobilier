@@ -34,6 +34,7 @@ import { Card, CardContent, CardHeader } from "../ui/card";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import PhoneActionLink from "@/components/PhoneActionLink";
 import { generateSocialPublicationDescription } from "@/lib/social-publication-description";
+import { getListingPotential } from "@/lib/listing-potential";
 
 const LocationMap = dynamic(() => import("./LocationMap"), { ssr: false });
 
@@ -310,24 +311,14 @@ export default function ListingInfo({
         <section>
           <h2 className="font-semibold text-lg mb-4">Évaluation</h2>
           <div className="space-y-4">
-            <div className="flex items-center gap-4">
-              <div className="text-4xl font-bold text-primary">
-                {listing.evaluation.finalScore}/10
+            <div>
+              <div className="text-2xl font-bold text-primary">
+                {getListingPotential(listing.evaluation.finalScore).label}
               </div>
-              <div className="flex-1">
-                <div className="w-full bg-muted rounded-full h-3">
-                  <div
-                    className="bg-primary h-3 rounded-full"
-                    style={{
-                      width: `${(listing.evaluation.finalScore / 10) * 100}%`,
-                    }}
-                  ></div>
-                </div>
-                <p className="text-xs text-muted-foreground mt-2">
-                  Note de qualité globale basée sur l&apos;état du bien, son
-                  prix, et son potentiel de vente/location.
-                </p>
-              </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                Potentiel commercial basé sur l&apos;état du bien, son prix et
+                son potentiel de vente/location.
+              </p>
             </div>
 
             {listing.evaluation.priceQualityOpinion && (

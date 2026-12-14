@@ -51,6 +51,10 @@ import { COUNTRY_CODES, type CountryId } from "@/lib/country-codes";
 import { formatPriceAlgeria } from "@/lib/utils";
 import { Textarea } from "../ui/textarea";
 import { generateListingTitle } from "@/lib/listing-title";
+import {
+  getListingPotential,
+  LISTING_POTENTIAL_OPTIONS,
+} from "@/lib/listing-potential";
 
 // --- Types ---
 type ListingFormValues = z.infer<typeof listingSchema>;
@@ -841,21 +845,21 @@ export default function ListingForm({
                   name="evaluation.finalScore"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Score final</FormLabel>
+                      <FormLabel>Potentiel du bien</FormLabel>
                       <Select
-                        value={field.value?.toString()}
+                        value={getListingPotential(field.value ?? 0).value.toString()}
                         onValueChange={(v) => field.onChange(Number(v))}
                       >
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Choisir une note" />
+                            <SelectValue placeholder="Choisir le potentiel" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          {Array.from({ length: 10 }, (_, i) => i + 1).map(
-                            (score) => (
-                              <SelectItem key={score} value={score.toString()}>
-                                {score} / 10
+                          {LISTING_POTENTIAL_OPTIONS.map(
+                            (option) => (
+                              <SelectItem key={option.value} value={option.value.toString()}>
+                                {option.label}
                               </SelectItem>
                             )
                           )}

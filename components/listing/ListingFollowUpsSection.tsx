@@ -46,6 +46,7 @@ import {
   markFollowUpDone,
 } from "@/lib/actions/followUp.action";
 import { toast } from "sonner";
+import { getListingPotential } from "@/lib/listing-potential";
 
 type ListingFollowUpAgent =
   | string
@@ -132,7 +133,7 @@ function buildAutoEvents(listing: Listing): TimelineEntry[] {
       title: "Bien évalué",
       description:
         listing.evaluation.finalScore !== undefined
-          ? `Note finale : ${listing.evaluation.finalScore}/10`
+          ? `Potentiel : ${getListingPotential(listing.evaluation.finalScore).label}`
           : undefined,
       icon: Star,
       tone: "default",

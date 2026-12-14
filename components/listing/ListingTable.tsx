@@ -74,6 +74,7 @@ import { STATUS_COLORS } from "@/constants/values";
 import { useState } from "react";
 import { toast } from "sonner";
 import ROUTES from "@/constants/routes";
+import { getListingPotential } from "@/lib/listing-potential";
 import ListingAgentSelect from "./ListingAgentSelect";
 
 interface ListingTableProps {
@@ -142,12 +143,11 @@ function CommercialScoreBadge({ score }: { score?: number }) {
       : score >= 5
         ? "border-amber-300 bg-amber-50 text-amber-700"
         : "border-red-300 bg-red-50 text-red-700";
-  const label =
-    score >= 8 ? "Attractif" : score >= 5 ? "Standard" : "Faible potentiel";
+  const label = getListingPotential(score).label;
   return (
     <Badge variant="outline" className={`gap-1 text-xs ${className}`}>
       <Star className="h-3 w-3" />
-      {score}/10 · {label}
+      {label}
     </Badge>
   );
 }
