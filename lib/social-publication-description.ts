@@ -77,7 +77,8 @@ export function generateSocialPublicationDescription(
     noun: type.toLowerCase(),
     agreement: "situé",
   };
-  const district = listing.location.district?.trim();
+  // The property form only has Ville and Adresse: the place typed in Adresse is the neighbourhood, as in the title.
+  const district = listing.location.district?.trim() || listing.location.address?.trim();
   const city = listing.location.city?.trim();
   const location = [district, city].filter(Boolean).join(" – ");
   const action = listing.status === "En Location" ? "met en location" : "met en vente";
