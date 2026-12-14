@@ -135,6 +135,7 @@ async function removeTestClients() {
 }
 await removeTestClients();
 let stopped = false;
+let quotaWait;
 for (let index = from; index < cases.length; index++) {
   const [language, steps, check] = cases[index];
   if (only && language !== only) continue;
@@ -151,7 +152,7 @@ for (let index = from; index < cases.length; index++) {
         error = caught;
         const wait = caught?.retryAfterSeconds;
         if (caught?.reason !== "quota") break;
-        if (!wait || wait > 300) { stopped = true; break; }
+        if (!wait || wait > 1200) { stopped = true; quotaWait = wait; break; }
         await new Promise((resolve) => setTimeout(resolve, (wait + 2) * 1000));
       }
     }
@@ -161,7 +162,7 @@ for (let index = from; index < cases.length; index++) {
     history.push(question);
     await new Promise((resolve) => setTimeout(resolve, 4000));
   }
-  if (stopped) { console.log(`\nQuota du modèle épuisé au cas ${index}. Reprendre avec : node scripts/assistant-phrases-live.mjs --from ${index}`); break; }
+  if (stopped) { console.log(`\nQuota du modèle épuisé au cas ${index}${quotaWait ? ` (retour dans ${Math.round(quotaWait / 60)} min)` : ""}. Reprendre avec : node scripts/assistant-phrases-live.mjs --from ${index}`); break; }
   const outcome = error ? `erreur ${error?.reason ?? error?.message}` : await check(result);
   const ok = outcome === true;
   progress.results[index] = { language, phrase: steps.at(-1), ok, why: ok ? undefined : outcome, tokens };
