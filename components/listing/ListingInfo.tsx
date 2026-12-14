@@ -223,9 +223,11 @@ export default function ListingInfo({
       {/* Description */}
       <section>
         <h2 className="font-semibold text-lg mb-3">Description</h2>
-        <div className="text-sm text-muted-foreground space-y-1 leading-relaxed">
+        {/* One block with real line breaks (pre-line): a copied description keeps its empty lines. */}
+        <div className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
           {description.split("\n").map((line, i) => {
-            if (!line.trim()) return <div key={i} className="h-2" />;
+            const end = i < description.split("\n").length - 1 ? "\n" : "";
+            if (!line.trim()) return <span key={i}>{end}</span>;
 
             // Key : Value lines — bold the key
             const colonIdx = line.indexOf(" : ");
@@ -233,24 +235,26 @@ export default function ListingInfo({
               const key = line.slice(0, colonIdx);
               const value = line.slice(colonIdx + 3);
               return (
-                <p key={i}>
+                <span key={i}>
                   <span className="font-medium text-foreground">{key}</span>
                   {" : "}
                   {value}
-                </p>
+                  {end}
+                </span>
               );
             }
 
             // First line (bold header)
             if (i === 0) {
               return (
-                <p key={i} className="font-semibold text-foreground text-base">
+                <span key={i} className="font-semibold text-foreground text-base">
                   {line}
-                </p>
+                  {end}
+                </span>
               );
             }
 
-            return <p key={i}>{line}</p>;
+            return <span key={i}>{line}{end}</span>;
           })}
         </div>
       </section>
