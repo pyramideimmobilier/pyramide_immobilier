@@ -6,7 +6,7 @@ import { Client, FollowUp, Listing, Negotiation, Task, User, Visit } from "@/mod
 const period = z.enum(["today", "yesterday", "tomorrow", "week", "last_week", "month", "last_month", "year", "last_year", "all"]);
 const sources = {
   clients: { model: Client, agent: "assignedAgent", dates: ["createdAt", "lastContactedAt"], categories: ["type", "city", "clientTemperature", "pipelineStage", "leadSource", "priceCurrency"], numbers: ["budgetMax", "budgetMin"], distinct: ["_id"] },
-  listings: { model: Listing, agent: "agent", dates: ["createdAt", "updatedAt"], categories: ["status", "propertyType", "location.city", "location.district"], numbers: ["price", "features.area"], distinct: ["_id"] },
+  listings: { model: Listing, agent: "agent", dates: ["createdAt", "updatedAt", "validatedAt"], categories: ["status", "validationStatus", "propertyType", "location.city", "location.district"], numbers: ["price", "features.area"], distinct: ["_id"] },
   negotiations: { model: Negotiation, agent: "agent", dates: ["createdAt", "closedAt"], categories: ["status"], numbers: ["closingDetails.finalPrice", "commission"], distinct: ["client", "listing"] },
   visits: { model: Visit, agent: "agent", dates: ["scheduledAt", "completedAt", "cancelledAt", "createdAt"], categories: ["status", "outcome"], numbers: [], distinct: ["client", "listing"] },
   followups: { model: FollowUp, agent: "agent", dates: ["createdAt", "reminderAt", "completedAt"], categories: ["status", "type", "context", "channel"], numbers: [], distinct: ["client", "listing"] },
