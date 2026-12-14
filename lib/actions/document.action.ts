@@ -376,6 +376,13 @@ export async function generateDocument(
       templateData[`VISIT_VISITOR_${n}`] = used ? templateData.VISIT_VISITOR ?? "" : "";
     }
 
+    // Bon de visite: the properties visited are listed under the declaration the client signs, one per line.
+    if (template.id === "bon-visite") {
+      const visited = ["VISIT_DESIGNATION", "VISIT_DESIGNATION_2", "VISIT_DESIGNATION_3", "VISIT_DESIGNATION_4"]
+        .map((key) => templateData[key]?.trim()).filter((value): value is string => Boolean(value));
+      templateData.VISIT_LIST = visited.map((value) => `• ${value}`).join("\n");
+    }
+
     // 7. Process template with docxtemplater
     const zip = new PizZip(templateContent);
     // The model keeps its own colours; only the values typed into it are printed in black.
@@ -447,6 +454,30 @@ export async function generateDocument(
     };
   } catch (error) {
     console.error("Document generation error:", error);
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+/** Suivi des visites of a property: every bon de visite that lists it (date, visitor, client). */
+export interface ListingVisitSlip { id: string; date: string; visitor?: string; clientId?: string; number?: string }
+
+export async function fetchListingVisitSlips(listingId: string): Promise<ActionResponse<ListingVisitSlip[]>> {
+  try {
+    const user = await getUserBySessionEmail();
+    if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    if (!Types.ObjectId.isValid(listingId)) return { success: true, data: [] };
+    await dbConnect();
+    const rows = await GeneratedDocument.find({ templateId: "bon-visite", $or: [{ listings: listingId }, { listing: listingId }] })
+      .select("createdAt clientName client number values.VISIT_VISITOR").sort({ createdAt: -1 }).limit(50)
+      .lean<Array<{ _id: unknown; createdAt: Date; clientName?: string; client?: unknown; number?: string; values?: Record<string, string> }>>();
+    return {
+      success: true,
+      data: rows.map((row) => ({
+        id: String(row._id), date: new Date(row.createdAt).toISOString(),
+        visitor: row.values?.VISIT_VISITOR?.trim() || row.clientName, clientId: row.client ? String(row.client) : undefined, number: row.number,
+      })),
+    };
+  } catch (error) {
     return handleError(error) as ErrorResponse;
   }
 }

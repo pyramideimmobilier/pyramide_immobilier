@@ -7,6 +7,7 @@ import { ListingFollowUpsSection } from "@/components/listing/ListingFollowUpsSe
 import { fetchListingById } from "@/lib/actions/listings.action";
 import { fetchListingDealDone } from "@/lib/actions/negotiation.action";
 import { fetchFollowUpsByListing } from "@/lib/actions/followUp.action";
+import { fetchListingVisitSlips } from "@/lib/actions/document.action";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export default async function ListingDetailsPage({
   }
 
   const listing = result.data;
-  const followUpsResult = await fetchFollowUpsByListing(id);
+  const [followUpsResult, visitSlips] = await Promise.all([fetchFollowUpsByListing(id), fetchListingVisitSlips(id)]);
   const dealDoneResult = await fetchListingDealDone(id);
   const dealDone = dealDoneResult.success ? dealDoneResult.data : null;
   const dealDoneClientName = dealDone?.client
@@ -128,6 +129,7 @@ export default async function ListingDetailsPage({
         <ListingFollowUpsSection
           listing={listing}
           followUps={followUpsResult.success ? followUpsResult.data ?? [] : []}
+          visitSlips={visitSlips.success ? visitSlips.data ?? [] : []}
         />
       </div>
     </section>
