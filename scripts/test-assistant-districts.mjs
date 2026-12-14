@@ -111,8 +111,9 @@ test("actual proposal query keeps every mandatory constraint alongside geographi
     { price: { $lte: 10000000 } },
     { propertyType: "Appartement" },
     { status: "En Vente" },
-    { "location.district": { $in: ["Akid Lotfi", "Akid", "Maraval"] } },
-    { $or: [{ "location.city": "Oran" }, { "location.district": "Oran" }] },
+    // The neighbourhood may also be written in the address (property form).
+    { $or: [{ "location.district": { $in: ["Akid Lotfi", "Akid", "Maraval"] } }, { "location.address": /Akid Lotfi/i }, { "location.address": /Akid/i }, { "location.address": /Maraval/i }] },
+    { $or: [{ "location.city": "Oran" }, { "location.district": "Oran" }, { "location.address": /Oran/i }] },
     {
       $or: [
         { "features.roomCount": 3 },
