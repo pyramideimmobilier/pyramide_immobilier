@@ -15,10 +15,10 @@ const req = createRequire(path.join(root, "package.json"));
 const ts = req("typescript");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const evaluate = (code, mocks = {}) => {
-  const module = { exports: {} };
+  const loaded = { exports: {} };
   const js = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  new Function("require", "module", "exports", js)((id) => mocks[id] ?? req(id), module, module.exports);
-  return module.exports;
+  new Function("require", "module", "exports", js)((id) => mocks[id] ?? req(id), loaded, loaded.exports);
+  return loaded.exports;
 };
 
 const words = evaluate(read("lib/assistant-stats-words.ts"));
