@@ -47,7 +47,6 @@ import {
 } from "@/lib/actions/followUp.action";
 import { toast } from "sonner";
 import { getListingPotential } from "@/lib/listing-potential";
-import type { ListingVisitSlip } from "@/lib/actions/document.action";
 
 type ListingFollowUpAgent =
   | string
@@ -388,29 +387,15 @@ function AddTaskDialog({ listingId }: { listingId: string }) {
 export function ListingFollowUpsSection({
   listing,
   followUps,
-  visitSlips = [],
 }: {
   listing: Listing;
   followUps: FollowUp[];
-  /** Suivi des visites: the bons de visite that list this property. */
-  visitSlips?: ListingVisitSlip[];
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
 
   const timeline = useMemo(() => {
-    const autoEvents = [
-      ...buildAutoEvents(listing),
-      ...visitSlips.map((slip): TimelineEntry => ({
-        id: `visit-${slip.id}`,
-        date: new Date(slip.date),
-        kind: "auto",
-        title: "Visite (bon de visite)",
-        description: slip.visitor ? `Visiteur : ${slip.visitor}` : undefined,
-        icon: CalendarClock,
-        tone: "default",
-      })),
-    ];
+    const autoEvents = buildAutoEvents(listing);
     const taskEvents: TimelineEntry[] = (followUps as ListingFollowUpItem[]).map((f) => {
       const isDone = f.status === "DONE";
       const isCancelled = f.status === "CANCELLED";
@@ -442,7 +427,7 @@ export function ListingFollowUpsSection({
     return [...autoEvents, ...taskEvents].sort(
       (a, b) => b.date.getTime() - a.date.getTime()
     );
-  }, [listing, followUps, visitSlips]);
+  }, [listing, followUps]);
 
   const handleMarkDone = async (id: string) => {
     setPendingId(id);
