@@ -284,12 +284,12 @@ export async function createClient(
   }
 }
 
-// Clients listed for an agent (a manager in his agent profile too): the clients assigned to him, and the
-// ones he created that are not assigned to anyone yet. A client he created and dispatched to another agent
-// is that agent's. Assistants keep every client they created.
-function ownClients(user: { _id: unknown; role: string }): FilterQuery<IClient>[] {
-  if (user.role === "ASSISTANT") return [{ assignedAgent: user._id }, { createdBy: user._id }];
-  return [{ assignedAgent: user._id }, { createdBy: user._id, assignedAgent: null }];
+// Clients listed in the agent view. Agents: the clients assigned to them or created by them. A manager in his
+// agent profile creates and dispatches clients for the whole agency: there he sees only the clients assigned to
+// him, and the ones he created that nobody is assigned to yet.
+function ownClients(user: { _id: unknown; accountRole?: string }): FilterQuery<IClient>[] {
+  if (user.accountRole === "MANAGER") return [{ assignedAgent: user._id }, { createdBy: user._id, assignedAgent: null }];
+  return [{ assignedAgent: user._id }, { createdBy: user._id }];
 }
 
 export async function fetchClients(
