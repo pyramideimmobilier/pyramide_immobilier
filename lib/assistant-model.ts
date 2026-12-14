@@ -7,6 +7,15 @@ export class AssistantUnavailable extends Error {
   }
 }
 
+/** "Réessaie dans environ 42 minutes (vers 13h40)." rather than a count of seconds. */
+export function retryWhen(seconds: number, now = new Date()) {
+  if (seconds < 60) return "Réessaie dans une minute.";
+  const minutes = Math.round(seconds / 60);
+  const at = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Algiers" }).format(new Date(now.getTime() + seconds * 1000)).replace(":", "h");
+  const span = minutes < 60 ? `${minutes} minute${minutes > 1 ? "s" : ""}` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${String(minutes % 60).padStart(2, "0")}` : ""}`;
+  return `Réessaie dans environ ${span} (vers ${at}).`;
+}
+
 export function providerRetryDelay(value: string | null, now = Date.now()) {
   if (!value) return undefined;
   const seconds = Number(value);

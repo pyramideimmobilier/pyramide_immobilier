@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { answerAgencyQuestion, AssistantUnavailable } from "@/lib/assistant-agency";
+import { retryWhen } from "@/lib/assistant-model";
 
 import { assistantHistoryOwner, canUseAssistant } from "@/lib/assistant-access";
 import { dailyAssistantPlan, readAssistantBriefing } from "@/lib/assistant-briefing";
@@ -115,7 +116,7 @@ export async function POST(request: Request) {
         invalid: "L’IA n’a pas pu interpréter cette demande correctement. Essaie de préciser ce que tu veux comparer.",
       };
       const retryAfter = error.reason === "quota" ? error.retryAfterSeconds : undefined;
-      const message = retryAfter ? "Le service IA est temporairement limité. Réessaie dans " + retryAfter + (retryAfter === 1 ? " seconde. Votre saisie est conservée." : " secondes. Votre saisie est conservée.") : messages[error.reason];
+      const message = retryAfter ? `Le service IA est temporairement limité. ${retryWhen(retryAfter)} Votre saisie est conservée.` : messages[error.reason];
       return NextResponse.json({ error: message, retryAfterSeconds: retryAfter }, {
         status: 503,
         ...(retryAfter ? { headers: { "Retry-After": String(retryAfter) } } : {}),
