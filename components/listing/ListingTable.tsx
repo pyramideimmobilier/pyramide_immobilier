@@ -640,7 +640,7 @@ export function ListingTable({
         </div>
       </CardContent>
       <CardContent className="hidden overflow-x-auto md:block">
-        <Table className="min-w-[1180px]">
+        <Table className="min-w-[1100px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-[150px]">
@@ -652,10 +652,8 @@ export function ListingTable({
                   <RefSortIcon className="h-3 w-3" />
                 </button>
               </TableHead>
-              <TableHead>Bien</TableHead>
-              <TableHead>Localisation</TableHead>
+              <TableHead className="w-[430px]">Bien</TableHead>
               <TableHead>Prix</TableHead>
-              <TableHead>Specs</TableHead>
               <TableHead>Agent</TableHead>
               <TableHead className="w-[170px]">État</TableHead>
               <TableHead className="w-[140px]">Validation / ajout</TableHead>
@@ -812,22 +810,21 @@ export function ListingTable({
                     </div>
                   </TableCell>
 
-                  <TableCell>
-                    <div className="flex items-center gap-3">
+                  <TableCell className="min-w-[430px]">
+                    <div className="flex items-start gap-3">
                       <Image
                         src={listing?.images?.[0]?.url || "/placeholder.png"}
                         alt={listing.title || "Image de l'annonce"}
-                        width={64}
-                        height={48}
-                        className="h-12 w-16 rounded-md object-cover"
+                        width={112}
+                        height={84}
+                        className="h-[84px] w-28 shrink-0 rounded-lg object-cover"
                       />
-                      <div className="min-w-0 space-y-1">
-                        <Badge variant="default">
-                          {listing.propertyTypeCustom || listing.propertyType}
-                        </Badge>
-
-                        {listing.propertyType === "Appartement" && (
-                          <div className="flex items-center gap-1">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="default">
+                            {listing.propertyTypeCustom || listing.propertyType}
+                          </Badge>
+                          {listing.propertyType === "Appartement" && (
                             <Badge variant="success">
                               {listing.features.layoutNotation ?? "F"}
                               {listing.features.roomCount
@@ -836,38 +833,72 @@ export function ListingTable({
                                   ? listing.features.bedrooms
                                   : "?"}
                             </Badge>
-                            {listing.features.etage && (
-                              <p className="text-xs text-muted-foreground">
+                          )}
+                          {listing.propertyType === "Appartement" &&
+                            listing.features.etage && (
+                              <span className="text-xs text-muted-foreground">
                                 {listing.features.etage}ème étage
-                              </p>
+                              </span>
                             )}
-                          </div>
-                        )}
-                        {listing.title && (
-                          <p className="max-w-[210px] truncate text-xs text-muted-foreground">
-                            {listing.title}
+                        </div>
+                        <div className="space-y-1">
+                          <p className="truncate text-sm font-semibold">
+                            {listing.title || "Bien immobilier"}
                           </p>
-                        )}
+                          <a
+                            href={getGoogleMapsUrl(listing.location)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(event) => event.stopPropagation()}
+                            className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline"
+                          >
+                            <MapPin className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {listing.location.city || "Localisation non renseignée"}
+                              {listing.location.address
+                                ? ` · ${listing.location.address}`
+                                : ""}
+                            </span>
+                          </a>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted/50 px-2 py-1.5 text-xs text-muted-foreground">
+                          <span className="font-semibold text-foreground">
+                            {listing.features.area || "—"} m²
+                          </span>
+                          <span
+                            className="flex items-center gap-1"
+                            title="Chambres"
+                          >
+                            <Bed className="h-3.5 w-3.5" />
+                            {listing.features.bedrooms || 0}
+                          </span>
+                          <span
+                            className="flex items-center gap-1"
+                            title="Salles de bain"
+                          >
+                            <ShowerHead className="h-3.5 w-3.5" />
+                            {listing.features.bathrooms || 0}
+                          </span>
+                          <span
+                            className={
+                              listing.features.parking
+                                ? "flex items-center gap-1"
+                                : "flex items-center gap-1 text-muted-foreground/60"
+                            }
+                            title={
+                              listing.features.parking
+                                ? "Parking"
+                                : "Sans parking"
+                            }
+                          >
+                            <Car className="h-3.5 w-3.5" />
+                            {listing.features.parking
+                              ? "Parking"
+                              : "Sans parking"}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </TableCell>
-
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <a
-                      href={getGoogleMapsUrl(listing.location)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block space-y-1 hover:text-primary hover:underline"
-                    >
-                      <p className="text-sm font-medium">
-                        {listing.location.city || "-"}
-                      </p>
-                      {listing.location.address && (
-                        <p className="max-w-[220px] truncate text-xs text-muted-foreground">
-                          {listing.location.address}
-                        </p>
-                      )}
-                    </a>
                   </TableCell>
 
                   <TableCell>
@@ -896,34 +927,6 @@ export function ListingTable({
                         />
                         <ArrowDownUp className="h-3 w-3 text-muted-foreground" />
                       </button>
-                    </div>
-                  </TableCell>
-
-                  <TableCell>
-                    <div className="space-y-2">
-                      <Badge variant="outline">
-                        {listing.features.area} m²
-                      </Badge>
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          {listing.features.bedrooms || 0}
-                          <Bed className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="flex items-center gap-1">
-                          {listing.features.bathrooms || 0}
-                          <ShowerHead className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="flex items-center gap-1">
-                          {listing.features.parking ? (
-                            "Parking"
-                          ) : (
-                            <span className="text-muted-foreground/70">
-                              Sans parking
-                            </span>
-                          )}
-                          <Car className="h-3.5 w-3.5" />
-                        </span>
-                      </div>
                     </div>
                   </TableCell>
 
