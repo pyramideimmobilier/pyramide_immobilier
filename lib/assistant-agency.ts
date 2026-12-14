@@ -756,12 +756,16 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     if (!filter.$and.length) delete (filter as Partial<typeof filter>).$and;
     const label = say("Biens", "Properties", "العقارات", "Biens");
     if (plan.count) return report(label, [], await Listing.countDocuments(filter));
-    const rows = await Listing.find(filter).select("title referenceCode status price location.city location.district location.address agent").sort({ createdAt: -1 }).lean();
-    return report(label, rows.map((row) => ({
+    // At most 20 properties in the answer; the full list is one click away.
+    const [total, rows] = await Promise.all([
+      Listing.countDocuments(filter),
+      Listing.find(filter).select("title referenceCode status price location.city location.district location.address agent").sort({ createdAt: -1 }).limit(20).lean(),
+    ]);
+    return { ...report(label, rows.map((row) => ({
       label: row.title || row.referenceCode || label,
       detail: [row.status, row.location?.district || row.location?.address || row.location?.city, typeof row.price === "number" ? money.format(row.price) : undefined, catalogue ? undefined : owner(row.agent)].filter(Boolean).join(" · "),
       href: `/dashboard/listings/${row._id}`,
-    })));
+    })), total), ...(total > rows.length ? { moreHref: "/dashboard/listings" } : {}) };
   }
 
   if (plan.intent === "visits" || plan.intent === "followups" || plan.intent === "negotiations" || plan.intent === "tasks" || plan.intent === "activity") {
@@ -773,6 +777,9 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       activity: { model: DailyReport, when: "date", statuses: [], label: say("Rapports d’activité", "Activity reports", "تقارير النشاط", "Rapports d’activité"), url: "/dashboard/team-report" },
     };
     const { model, when, statuses, label, url } = queries[plan.intent];
+    // Relances are read over the last 3 months only: say so instead of cutting silently.
+    const withWindowNote = <T extends { answer: string }>(result: T): T => plan.intent !== "followups" ? result
+      : { ...result, answer: `${result.answer}\n${say("Seulement les relances des 3 derniers mois.", "Only follow-ups from the last 3 months.", "فقط متابعات آخر 3 أشهر.", "Ghir les relances ta3 akher 3 chhour.")}` };
     const relatedClients = plan.client && plan.intent !== "activity"
       ? await Client.find({ ...clientIdentityFilter(plan.client), ...(personal ? { assignedAgent: access.userId } : {}) }).collation(assistantNameCollation).select("_id").lean()
       : undefined;
@@ -788,7 +795,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     };
     if (plan.count) {
       const total = await model.countDocuments(filter);
-      return plan.intent === "visits" ? { answer: visitSummary(total) } : report(label, [], total);
+      return plan.intent === "visits" ? { answer: visitSummary(total) } : withWindowNote(report(label, [], total));
     }
     const query = model.find(filter).sort({ [when]: plan.intent === "visits" ? 1 : -1 });
     if (plan.intent === "visits" || plan.intent === "negotiations") query.populate("listing", "title referenceCode");
@@ -824,7 +831,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       const warning = say("Des visites se chevauchent.", "Some visits overlap.", "بعض الزيارات متداخلة.", "Kayen visites li yetdakhlou.");
       return { answer: visitSummary(rows.length) + (overlap ? `\n${warning}` : ""), records };
     }
-    return report(label, rows.map((row) => {
+    return withWindowNote(report(label, rows.map((row) => {
       const client = [row.client?.firstName, row.client?.lastName].filter(Boolean).join(" ");
       const activity = plan.intent === "activity" ? [
         `${row.newClientsCount ?? 0} ${say("nouveaux clients", "new clients", "زبائن جدد", "clients jdad")}`,
@@ -837,7 +844,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
         detail: [stamp(row[when] as Date | undefined), row.status, owner(row.agent), client, ...activity].filter(Boolean).join(" · "),
         href: plan.intent === "negotiations" ? `${url}/${row._id}` : url,
       };
-    }));
+    })));
   }
 
   if (plan.intent === "revenue") {
