@@ -42,6 +42,8 @@ export type VisitProposal = {
 };
 
 const literal = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A neighbourhood written inside the address (« Cité 200 logements, Bir El Djir »). */
+const inAddress = (name: string) => new RegExp(literal(name), "i");
 // Only validated listings may be suggested to a client, whatever the user's role.
 const availableForMatching = (_scope: AssistantScope) => ({
   ...availableAgencyListings,
@@ -85,14 +87,14 @@ async function searchByCriteria(
   const filters = [
     availableForMatching(scope),
     ...(types.length ? [{ propertyType: { $in: types } }] : []),
-    ...(city ? [{ $or: [{ "location.city": new RegExp(`^${literal(city)}$`, "i") }, { "location.district": new RegExp(`^${literal(city)}$`, "i") }] }] : []),
+    ...(city ? [{ $or: [{ "location.city": new RegExp(`^${literal(city)}$`, "i") }, { "location.district": new RegExp(`^${literal(city)}$`, "i") }, { "location.address": inAddress(city) }] }] : []),
     ...(typeof price === "number" ? [{ price: { $lte: price } }] : []),
     ...(transaction ? [{ status: transaction === "sale" ? "En Vente" : "En Location" }] : []),
     ...(rooms ? [{ $or: [{ "features.roomCount": rooms }, { "features.roomCount": null, "features.bedrooms": rooms }] }] : []),
   ];
   const [listings, total] = await Promise.all([
     Listing.find({ $and: filters }).collation(assistantNameCollation)
-      .select("title referenceCode price status location.city location.district features.area features.etage images")
+      .select("title referenceCode price status location.city location.district location.address features.area features.etage images")
       .sort({ createdAt: -1, _id: 1 }).limit(5).lean(),
     Listing.countDocuments({ $and: filters }),
   ]);
@@ -121,7 +123,7 @@ async function searchByCriteria(
         listing.referenceCode ? `Réf. ${listing.referenceCode}` : undefined,
         typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined,
         typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined,
-        listing.location?.district || listing.location?.city,
+        listing.location?.district || listing.location?.address || listing.location?.city,
         listing.status,
       ].filter(Boolean).join(" · "),
       label: listing.title || listing.referenceCode || "Bien immobilier",
@@ -185,8 +187,9 @@ export async function prepareVisitProposals(
     availableForMatching(scope),
     ...(typeof client.wantedAreaMin === "number" && !specific ? [{ "features.area": { $gte: client.wantedAreaMin } }] : []),
     ...(specific ? [{ $or: [{ referenceCode: specific }, { title: new RegExp(literal(specific), "i") }] }] : []),
-    ...(city ? [{ $or: [{ "location.city": city }, { "location.district": city }] }] : []),
-    ...(districts?.length ? [{ "location.district": { $in: districts } }] : []),
+    ...(city ? [{ $or: [{ "location.city": city }, { "location.district": city }, { "location.address": inAddress(city) }] }] : []),
+    // The property form saves the neighbourhood in Adresse: look there too.
+    ...(districts?.length ? [{ $or: [{ "location.district": { $in: districts } }, ...districts.map((name) => ({ "location.address": inAddress(name) }))] }] : []),
     ...(typeof floorMin === "number" ? [{ "features.etage": { $gte: floorMin } }] : []),
     ...(typeof floorMax === "number" ? [{ "features.etage": { $lte: floorMax } }] : []),
     ...(typeof minPrice === "number" ? [{ price: { $gte: minPrice } }] : []),
@@ -199,7 +202,7 @@ export async function prepareVisitProposals(
     ...(transaction ? [{ status: transaction === "sale" ? "En Vente" : "En Location" }] : []),
   ];
   const listings = await Listing.find({ $and: filters }).collation(assistantNameCollation)
-    .select("title referenceCode price status location.city location.district features.area features.etage features.roomCount images isPublished")
+    .select("title referenceCode price status location.city location.district location.address features.area features.etage features.roomCount images isPublished")
     .sort({ createdAt: -1, _id: 1 }).limit(3).lean();
   // "Que cherche RENT-00001 ?": the answer starts with what the client searches.
   const searches = matchOnly ? clientSearchSummary(client as Parameters<typeof clientSearchSummary>[0]) : "";
@@ -230,12 +233,12 @@ export async function prepareVisitProposals(
           listing.referenceCode ? `Réf. ${listing.referenceCode}` : undefined,
           typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined,
           typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined,
-          listing.location?.district || listing.location?.city,
+          listing.location?.district || listing.location?.address || listing.location?.city,
         ].filter(Boolean).join(" · "),
         label: listing.title || listing.referenceCode || "Bien immobilier",
         detail: [
           listing.referenceCode,
-          listing.location?.district || listing.location?.city,
+          listing.location?.district || listing.location?.address || listing.location?.city,
           priceText(listing.price) ?? "Prix non renseigné",
           typeof listing.features?.area === "number" ? `${listing.features.area} m²${size ? ` / ${size} m² recherchés` : ""}` : undefined,
         ].filter(Boolean).join(" · "),
@@ -247,7 +250,7 @@ export async function prepareVisitProposals(
   const phone = [client.phone, client.phone2].map(normalizePhoneKey).find((value) => value && /^\d{8,15}$/.test(value));
   const proposals: VisitProposal[] = listings.map((listing) => {
     const title = listing.title || listing.referenceCode || "Bien immobilier";
-    const location = [listing.location?.district, listing.location?.city].filter(Boolean).filter((value, i, values) => values.indexOf(value) === i).join(", ");
+    const location = [listing.location?.district || listing.location?.address, listing.location?.city].filter(Boolean).filter((value, i, values) => values.indexOf(value) === i).join(", ");
     const amount = priceText(listing.price) ?? "";
     const detail = [location, amount, typeof listing.features?.area === "number" ? `${listing.features.area} m²` : undefined, typeof listing.features?.etage === "number" ? `Étage ${listing.features.etage}` : undefined, listing.status].filter(Boolean).join(" · ");
     const siteUrl = process.env.NEXT_PUBLIC_SERVER_URL;

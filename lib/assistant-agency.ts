@@ -749,17 +749,17 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
   if (plan.intent === "listings") {
     const filter = { archived: { $ne: true }, ...(catalogue ? agencyListingsCatalogue : agentFilter), ...dateFilter("createdAt"), ...state(["En Vente", "En Location", "Vendu", "Loué", "Retiré"]),
       $and: [
-        ...(plan.city ? [{ $or: [{ "location.city": literal(plan.city) }, { "location.district": literal(plan.city) }] }] : []),
+        ...(plan.city ? [{ $or: [{ "location.city": literal(plan.city) }, { "location.district": literal(plan.city) }, { "location.address": literal(plan.city) }] }] : []),
         ...(plan.listingQuery ? [{ $or: [{ title: literal(plan.listingQuery) }, { referenceCode: plan.listingQuery }] }] : []),
       ],
     };
     if (!filter.$and.length) delete (filter as Partial<typeof filter>).$and;
     const label = say("Biens", "Properties", "العقارات", "Biens");
     if (plan.count) return report(label, [], await Listing.countDocuments(filter));
-    const rows = await Listing.find(filter).select("title referenceCode status price location.city location.district agent").sort({ createdAt: -1 }).lean();
+    const rows = await Listing.find(filter).select("title referenceCode status price location.city location.district location.address agent").sort({ createdAt: -1 }).lean();
     return report(label, rows.map((row) => ({
       label: row.title || row.referenceCode || label,
-      detail: [row.status, row.location?.district || row.location?.city, typeof row.price === "number" ? money.format(row.price) : undefined, catalogue ? undefined : owner(row.agent)].filter(Boolean).join(" · "),
+      detail: [row.status, row.location?.district || row.location?.address || row.location?.city, typeof row.price === "number" ? money.format(row.price) : undefined, catalogue ? undefined : owner(row.agent)].filter(Boolean).join(" · "),
       href: `/dashboard/listings/${row._id}`,
     })));
   }
