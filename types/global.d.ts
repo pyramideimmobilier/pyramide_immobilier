@@ -217,6 +217,8 @@ interface Client {
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
   rooms?: number;
+  roomsMax?: number;
+  furnished?: boolean;
   floorMin?: number;
   floorMax?: number;
   preferredLocation?: string;

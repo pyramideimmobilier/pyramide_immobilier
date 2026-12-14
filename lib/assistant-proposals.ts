@@ -52,11 +52,12 @@ const availableForMatching = (_scope: AssistantScope) => ({
 const priceText = (price?: number | null) => typeof price === "number" && price > 0 ? `${new Intl.NumberFormat("fr-DZ").format(price)} DA` : undefined;
 
 /** What a client searches, in one line: "Appartement · F2 · Bir El Djir · jusqu’à 60 000 DA". */
-export function clientSearchSummary(client: { wantedPropertyType?: string; rooms?: number; budgetMin?: number; budgetMax?: number; priceCurrency?: string; preferredLocation?: string; city?: string }) {
+export function clientSearchSummary(client: { wantedPropertyType?: string; rooms?: number; roomsMax?: number; furnished?: boolean; budgetMin?: number; budgetMax?: number; priceCurrency?: string; preferredLocation?: string; city?: string }) {
   const amount = (value?: number) => typeof value === "number" && value > 0 ? `${new Intl.NumberFormat("fr-DZ").format(value)} ${client.priceCurrency && client.priceCurrency !== "DZD" ? client.priceCurrency : "DA"}` : undefined;
   const budget = amount(client.budgetMin) && amount(client.budgetMax) ? `${amount(client.budgetMin)} à ${amount(client.budgetMax)}`
     : amount(client.budgetMax) ? `jusqu’à ${amount(client.budgetMax)}` : amount(client.budgetMin) ? `à partir de ${amount(client.budgetMin)}` : undefined;
-  return [client.wantedPropertyType, client.rooms ? `F${client.rooms}` : undefined, client.preferredLocation || client.city, budget].filter(Boolean).join(" · ");
+  const rooms = client.rooms ? (client.roomsMax && client.roomsMax > client.rooms ? `F${client.rooms} à F${client.roomsMax}` : `F${client.rooms}`) : undefined;
+  return [client.wantedPropertyType, rooms, client.furnished ? "meublé" : undefined, client.preferredLocation || client.city, budget].filter(Boolean).join(" · ");
 }
 
 export function canPrepareVisitProposals(scope: AssistantScope) {
@@ -157,7 +158,7 @@ export async function prepareVisitProposals(
         ? { $or: [{ assignedAgent: scope.userId }, { createdBy: scope.userId }] }
         : { assignedAgent: scope.userId },
     ],
-  }).collation(assistantNameCollation).select("firstName lastName referenceCode phone phone2 city preferredLocation wantedPropertyType budgetMin budgetMax priceCurrency type rooms wantedArea wantedAreaMin floorMin floorMax").limit(2).lean();
+  }).collation(assistantNameCollation).select("firstName lastName referenceCode phone phone2 city preferredLocation wantedPropertyType budgetMin budgetMax priceCurrency type rooms roomsMax furnished wantedArea wantedAreaMin floorMin floorMax").limit(2).lean();
 
   if (!clients.length) return { answer: say("Je n’ai pas trouvé ce client dans vos dossiers actifs.", "I couldn’t find that client in your active records.", "لم أجد هذا الزبون في ملفاتك النشطة.", "Ma l9itch had l’client f dossiers actifs ta3ek.") };
   if (clients.length > 1) return { answer: say("Plusieurs clients correspondent. Précisez le nom complet ou la référence CRM.", "Several clients match. Specify the full name or CRM reference.", "هناك عدة زبائن مطابقين. اكتب الاسم الكامل أو المرجع.", "Kayen plusieurs clients. 3tini l’ism kamel wela la référence CRM.") };
@@ -177,6 +178,8 @@ export async function prepareVisitProposals(
   const district = compareSaved && !options?.city ? client.preferredLocation : undefined;
   const minPrice = compareSaved && !options?.maxPrice && (!client.priceCurrency || client.priceCurrency === "DZD") ? client.budgetMin : undefined;
   const rooms = compareSaved ? client.rooms : undefined;
+  // « F3 ou F4 »: rooms 3 to roomsMax 4.
+  const roomsMax = compareSaved && client.roomsMax && client.rooms && client.roomsMax > client.rooms ? client.roomsMax : undefined;
   if (!specific && (client.budgetMin != null || client.budgetMax != null) && client.priceCurrency && client.priceCurrency !== "DZD") {
     return { answer: say("Le budget est dans une autre devise. Indiquez son équivalent en DZD pour comparer les prix.", "Provide the budget in DZD to compare property prices.", "يرجى تحديد الميزانية بالدينار الجزائري لمقارنة الأسعار.", "3tini l’équivalent ta3 budget b DZD bach ncompari les prix."), clientContextId };
   }
@@ -194,8 +197,8 @@ export async function prepareVisitProposals(
     ...(typeof floorMax === "number" ? [{ "features.etage": { $lte: floorMax } }] : []),
     ...(typeof minPrice === "number" ? [{ price: { $gte: minPrice } }] : []),
     ...(rooms ? [{ $or: [
-      { "features.roomCount": rooms },
-      { "features.roomCount": null, "features.bedrooms": rooms },
+      { "features.roomCount": roomsMax ? { $gte: rooms, $lte: roomsMax } : rooms },
+      { "features.roomCount": null, "features.bedrooms": roomsMax ? { $gte: rooms, $lte: roomsMax } : rooms },
     ] }] : []),
     ...(type ? [{ propertyType: type }] : []),
     ...(typeof price === "number" ? [{ price: { $lte: price } }] : []),

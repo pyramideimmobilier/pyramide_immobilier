@@ -46,6 +46,9 @@ export interface IClient {
   wantedPropertyType?: string;
   wantedLayoutNotation?: "F" | "T";
   rooms?: number;
+  /** With rooms: the client accepts rooms to roomsMax (F3 ou F4 = 3 to 4). Without it, rooms is exact. */
+  roomsMax?: number;
+  furnished?: boolean;
   floorMin?: number;
   floorMax?: number;
   preferredLocation?: string;
@@ -119,6 +122,8 @@ const clientSchema = new Schema<IClient>(
     wantedPropertyType: String,
     wantedLayoutNotation: { type: String, enum: ["F", "T"] },
     rooms: Number,
+    roomsMax: Number,
+    furnished: Boolean,
     floorMin: Number,
     floorMax: Number,
     preferredLocation: String,
