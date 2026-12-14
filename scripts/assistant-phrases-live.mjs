@@ -1,6 +1,6 @@
 // Sends real agency phrases (French and Darija) to the assistant with the real model, on the LOCAL database only,
 // and checks each answer. Test clients use fake +1202555 numbers and are deleted at the end. No email or SMS.
-// Run: node scripts/assistant-phrases-live.mjs [--from N] [--only fr|darija]
+// Run: node scripts/assistant-phrases-live.mjs [--from N] [--only fr|darija] [--cases 1,3]
 // The model key is read from .env.local and never printed. Progress is kept in a temporary file,
 // so a run stopped by the model quota can be continued with --from.
 import fs from "node:fs";
@@ -19,6 +19,7 @@ process.env.ASSISTANT_TIMING = "1";
 const args = process.argv.slice(2);
 const from = Number(args[args.indexOf("--from") + 1]) || 0;
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
+const picked = args.includes("--cases") ? args[args.indexOf("--cases") + 1].split(",").map(Number) : undefined;
 const progressFile = path.join(os.tmpdir(), "assistant-phrases-live.json");
 
 const req = createRequire(path.join(root, "package.json"));
@@ -138,7 +139,7 @@ let stopped = false;
 let quotaWait;
 for (let index = from; index < cases.length; index++) {
   const [language, steps, check] = cases[index];
-  if (only && language !== only) continue;
+  if ((only && language !== only) || (picked && !picked.includes(index))) continue;
   let draft, clientContextId, result, error;
   const history = [];
   tokens = 0;
@@ -166,7 +167,7 @@ for (let index = from; index < cases.length; index++) {
   const outcome = error ? `erreur ${error?.reason ?? error?.message}` : await check(result);
   const ok = outcome === true;
   progress.results[index] = { language, phrase: steps.at(-1), ok, why: ok ? undefined : outcome, tokens };
-  console.log(`${ok ? "OK  " : "FAIL"} [${language}] ${steps.at(-1).slice(0, 80)}${ok ? "" : `\n      → ${outcome}`}  (${tokens} tokens)`);
+  console.log(`${ok ? "OK  " : "FAIL"} [${language}] ${steps.at(-1).slice(0, 80)}${ok ? "" : `\n      → ${outcome}\n      réponse : ${(result?.answer ?? "").replace(/\s+/g, " ").slice(0, 300)}`}  (${tokens} tokens)`);
   fs.writeFileSync(progressFile, JSON.stringify(progress, null, 1));
   await new Promise((resolve) => setTimeout(resolve, 6000));
 }
