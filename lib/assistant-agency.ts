@@ -27,7 +27,9 @@ import { Client, DailyReport, FollowUp, Listing, Negotiation, Task, User, Visit 
 import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
-import { listingStatQuestion, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
+import { listingStatQuestion, looksLikeCreation, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
+
+const pipelineIntents = ["visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal"];
 
 import { prepareVisitProposals, proposalInput } from "@/lib/assistant-proposals";
 
@@ -253,24 +255,34 @@ async function interpretQuestion(question: string, history: string[], access: As
       if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
     }
   }
-  try {
-    const report = await interpretReadReport(question, history, access, clientContextId, visit, pipelineContext, lastAssistantAnswer);
-    if (report) return report;
-  } catch (error) {
-    if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
+  // Fewer tokens per question: a creation goes straight to the planner, and the planner only gets the
+  // creation and negotiation instructions when the question needs them.
+  const creationLikely = Boolean(draft) || looksLikeCreation(question, Boolean(explicitPhoneIn(question)));
+  const pipelineLikely = Boolean(pipelineContext) || looksLikePipeline(question);
+  if (!creationLikely) {
+    try {
+      const report = await interpretReadReport(question, history, access, clientContextId, visit, pipelineContext, lastAssistantAnswer);
+      if (report) return report;
+    } catch (error) {
+      if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
+    }
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const correction = attempt ? "\nReturn only a valid JSON object. Prefer sales_history for closed-deal transaction/commission reports and agent comparisons with sales/rentals separated. Otherwise check whether the requested calculations can be expressed with analytics before declaring them unsupported. Never invent filters or join fields from a different source. When using analytics, supply its queries array. Use only the enumerated values and exact field identifiers." : "";
       const accessInstructions = isAgencyScope(access) ? "" : `\nThis user has a personal profile. For requests about their own records omit agent, groupByAgent and any agents array. For the shared agency property catalogue use listings with listingScope agency, otherwise own. Apply listingScope also to each analytics query for listings. For other employees, agency-wide client or financial data, or requests to bypass role access, return intent restricted. A request for their own sales is allowed; select rankBy sales without grouping or naming another agent.`;
       const assistantInstructions = canUseAssistantOperations(access.role) ? "\nVisit booking for another agent is allowed for accessible clients. Use confirm_visit, assignVisit and visitAgent as appropriate; never use restricted for this task. Creation intents are also allowed." : "";
-      const raw = await askModel(plannerInstructions + personalInstructions + accessInstructions + assistantInstructions + creationInstructions + pipelineInstructions + correction, { earlierQuestions: history, lastAssistantAnswer, latestQuestion: question, profile: access.role, creationDraft: draft, pipelineContext, currentClientKnown: Boolean(clientContextId),
+      const full = attempt > 0;
+      const raw = await askModel(plannerInstructions + personalInstructions + accessInstructions + assistantInstructions + (full || creationLikely ? creationInstructions : "") + (full || pipelineLikely ? pipelineInstructions : "") + correction, { earlierQuestions: history, lastAssistantAnswer, latestQuestion: question, profile: access.role, creationDraft: draft, pipelineContext, currentClientKnown: Boolean(clientContextId),
         todayInAlgiers: formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd"),
         visitContext: { clientKnown: Boolean(visit?.clientId), propertyKnown: Boolean(visit?.listingId), propertyChoices: visit?.choices, pendingConfirmation: Boolean(visit?.pending), pendingReschedule: Boolean(visit?.reschedulePending), suppliedDate: visit?.date, suppliedTime: visit?.time },
       });
       const plan = agencyPlanSchema.parse(JSON.parse(raw));
       if (!isAgencyScope(access) && plan.intent === "listings" && !plan.listingScope) throw new AssistantUnavailable("invalid");
       if (plan.intent === "analytics" && !plan.queries) throw new AssistantUnavailable("invalid");
+      // A creation or negotiation chosen without its instructions: ask again with the full prompt.
+      const needsFull = (!creationLikely && (creationIntents as readonly string[]).includes(plan.intent)) || (!pipelineLikely && pipelineIntents.includes(plan.intent));
+      if (!full && needsFull) continue;
       if (plan.intent !== "unsupported" || attempt) return plan;
     } catch (error) {
       const failure = error instanceof AssistantUnavailable ? error : new AssistantUnavailable("invalid");

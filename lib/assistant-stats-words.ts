@@ -43,3 +43,19 @@ export function listingStatQuestion(question: string): { state: ListingState; pe
   const period = periodWords.find(([, words]) => words.test(text))?.[0] ?? "all";
   return { state, period };
 }
+
+// Words that make the creation and negotiation instructions useful to the model. Without them, the planner
+// is asked with a shorter prompt (and retried with the full one if it still picks such an action).
+const creationVerbs = /\b(?:ajout\w*|rajout\w*|nouveaux?|nouvelles?|enregistr\w*|cree[rz]?|creation|add|new|zid|zidli|zidi|zido|zidlna|zidou|sajal|sajjal|sajel|sajjel|sajli|dakhal|dakhel|dkhel|record)\b|سجل|زيد|اضف|ضيف|جديد|دخل/u;
+const creationObjects = /\b(?:clients?|biens?|apparts?|appartements?|villas?|maisons?|locaux|local|terrains?|studios?|duplex|residences?|promotions?|f\d|t\d|locataires?|acheteurs?|vendeurs?|proprietaires?)\b|زبون|كليان|شقة|عقار|فيلا|دار/u;
+const clientNeed = /\b(?:cherche|recherche|recherchons|looking|yhawes|yhaws|ydawer|ydawar|bgha|bghit|yebghi|veut|souhaite)\b|يحوس|يدور|يبحث|حاب/u;
+const pipelineWords = /\b(?:nego\w*|offre|acompte|versement|avance|arrhes|clotur\w*|conclu\w*|deal|signature|compromis|feedback|retour|interess\w*|aime|plu|3jbou|3jbato|3jbatou|3jbatha|3jbha|habbha|habha|ma 3jbatouch|vendu|loue|prix final|commission|3arboun|arboun)\b|تفاوض|عربون|صفقة|عجب|عجبو|عجبها|تسبيق/u;
+
+export function looksLikeCreation(question: string, hasPhone: boolean) {
+  const text = plainWords(question);
+  return (creationVerbs.test(text) && creationObjects.test(text)) || (hasPhone && clientNeed.test(text));
+}
+
+export function looksLikePipeline(question: string) {
+  return pipelineWords.test(plainWords(question));
+}
