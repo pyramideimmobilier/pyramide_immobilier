@@ -338,20 +338,6 @@ export default function ListingForm({
 
                 <FormField
                   control={form.control}
-                  name="location.district"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Quartier</FormLabel>
-                      <FormControl>
-                        <Input placeholder="Quartier..." {...field} value={field.value ?? ""} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
                   name="location.address"
                   render={({ field }) => (
                     <FormItem>
