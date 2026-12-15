@@ -50,7 +50,7 @@ import ROUTES from "@/constants/routes";
 import { COUNTRY_CODES, type CountryId } from "@/lib/country-codes";
 import { formatPriceAlgeria } from "@/lib/utils";
 import { Textarea } from "../ui/textarea";
-import { roomFieldsRule, withoutHiddenRoomFields } from "@/lib/listing-fields";
+import { hasFloor, hasLayoutNotation, roomFieldsRule, withoutHiddenRoomFields } from "@/lib/listing-fields";
 import { generateListingTitle } from "@/lib/listing-title";
 import {
   getListingPotential,
@@ -202,11 +202,8 @@ export default function ListingForm({
   });
 
   const selectedPropertyType = form.watch("propertyType");
-  // Apartment: rooms and bathrooms required. Villa, house…: optional. Land and commercial premises: none.
+  // Apartment, studio: rooms and bathrooms required. Villa, duplex…: may stay empty. Land and commercial premises: none.
   const roomFields = roomFieldsRule(selectedPropertyType);
-  const optionalLabel = roomFields === "optional" ? (
-    <span className="text-muted-foreground text-xs font-normal"> (optionnel)</span>
-  ) : null;
   const propertyTypeCustom = form.watch("propertyTypeCustom");
   const layoutNotation = form.watch("features.layoutNotation");
   const roomCount = form.watch("features.roomCount");
@@ -574,7 +571,7 @@ export default function ListingForm({
                 <CardTitle>Caractéristiques</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-                {selectedPropertyType === "Appartement" && (
+                {hasLayoutNotation(selectedPropertyType) && (
                   <>
                     <FormField
                       control={form.control}
@@ -606,7 +603,7 @@ export default function ListingForm({
                       name="features.roomCount"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Nombre de pièces{optionalLabel}</FormLabel>
+                          <FormLabel>Nombre de pièces</FormLabel>
                           <FormControl>
                             <Input
                               type="number"
@@ -636,7 +633,7 @@ export default function ListingForm({
                       name="features.bathrooms"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Salles de bain{optionalLabel}</FormLabel>
+                          <FormLabel>Salles de bain</FormLabel>
                           <FormControl>
                             <Input
                               type="number"
@@ -667,6 +664,7 @@ export default function ListingForm({
                     </FormItem>
                   )}
                 />
+                {hasFloor(selectedPropertyType) && (
                 <FormField
                   control={form.control}
                   name="features.etage"
@@ -691,6 +689,7 @@ export default function ListingForm({
                     </FormItem>
                   )}
                 />
+                )}
                 {(selectedPropertyType === "Villa" ||
                   selectedPropertyType === "Terrain") && (
                   <FormField
@@ -793,7 +792,7 @@ export default function ListingForm({
                   name="features.facade"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Façades (optionnel)</FormLabel>
+                      <FormLabel>Façades</FormLabel>
                       <Input
                         type="number"
                         {...field}

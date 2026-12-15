@@ -34,7 +34,7 @@ import { Card, CardContent, CardHeader } from "../ui/card";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import PhoneActionLink from "@/components/PhoneActionLink";
 import { generateSocialPublicationDescription } from "@/lib/social-publication-description";
-import { filledCount, roomFieldsRule } from "@/lib/listing-fields";
+import { filledCount, hasFloor, roomFieldsRule } from "@/lib/listing-fields";
 import { getListingPotential } from "@/lib/listing-potential";
 
 const LocationMap = dynamic(() => import("./LocationMap"), { ssr: false });
@@ -214,7 +214,7 @@ export default function ListingInfo({
           label="Surface"
           value={`${listing.features.area} m²`}
         />
-        {listing.features.etage !== undefined && (
+        {listing.features.etage !== undefined && hasFloor(listing.propertyType) && (
           <Stat icon={Building2} label="Étage" value={listing.features.etage} />
         )}
         {listing.features.nombreEtages !== undefined && (

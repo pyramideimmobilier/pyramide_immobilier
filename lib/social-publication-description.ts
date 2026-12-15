@@ -1,6 +1,6 @@
 import { formatPriceAlgeria } from "@/lib/utils";
 import type { ListingInput } from "@/lib/validators/listing";
-import { filledCount, roomFieldsRule } from "@/lib/listing-fields";
+import { filledCount, hasFloor, roomFieldsRule } from "@/lib/listing-fields";
 
 const propertyWording: Record<
   string,
@@ -107,7 +107,7 @@ export function generateSocialPublicationDescription(
     bathrooms ? `Salles de bain : ${bathrooms}` : null,
     `Superficie : ${listing.features.area} m²`,
     listing.features.facade ? `Façade : ${listing.features.facade} m` : null,
-    listing.features.etage !== undefined
+    listing.features.etage !== undefined && listing.features.etage !== null && hasFloor(listing.propertyType)
       ? `Étage : ${listing.features.etage}${listing.features.elevator ? " avec ascenseur" : ""}`
       : null,
     listing.features.nombreEtages

@@ -1,19 +1,24 @@
 /**
- * Which room fields a property type asks for.
- * - required: an apartment always has its number of rooms and bathrooms.
+ * Which room fields a property type shows. Never required: in the property form only the surface and the
+ * seller's phone are. Left empty, they are not shown in the description nor on the property page.
  * - hidden: land and commercial premises have no rooms or bathrooms at all.
- * - optional: a villa, a house, a studio… may have them; left empty they are simply not shown.
+ * - optional: every other type shows them.
  */
-export type RoomFieldsRule = "required" | "optional" | "hidden";
+export type RoomFieldsRule = "optional" | "hidden";
 
-const REQUIRED_ROOMS_TYPES = ["Appartement"];
+/** Types written F3 / T3: the notation is shown, never required. */
+const LAYOUT_TYPES = ["Appartement", "Studio", "Duplex", "Penthouse"];
+/** Land has no floor. */
+const NO_FLOOR_TYPES = ["Terrain"];
 const NO_ROOMS_TYPES = ["Terrain", "Local Commercial", "Commercial", "Hangar"];
 
 export function roomFieldsRule(propertyType?: string): RoomFieldsRule {
-  if (propertyType && REQUIRED_ROOMS_TYPES.includes(propertyType)) return "required";
   if (propertyType && NO_ROOMS_TYPES.includes(propertyType)) return "hidden";
   return "optional";
 }
+
+export const hasLayoutNotation = (propertyType?: string) => Boolean(propertyType && LAYOUT_TYPES.includes(propertyType));
+export const hasFloor = (propertyType?: string) => !(propertyType && NO_FLOOR_TYPES.includes(propertyType));
 
 /** A count worth showing: a number above zero (empty, 0 or not a number means "not filled"). */
 export function filledCount(value: unknown): value is number {
@@ -21,10 +26,11 @@ export function filledCount(value: unknown): value is number {
 }
 
 /** Drops the room fields a type does not have, so a value typed before changing the type is not saved. */
-export function withoutHiddenRoomFields<T extends { propertyType: string; features: { bedrooms?: number; roomCount?: number; bathrooms?: number; layoutNotation?: "F" | "T" } }>(data: T): T {
+export function withoutHiddenRoomFields<T extends { propertyType: string; features: { bedrooms?: number; roomCount?: number; bathrooms?: number; layoutNotation?: "F" | "T"; etage?: number } }>(data: T): T {
   const rule = roomFieldsRule(data.propertyType);
-  if (rule === "hidden") {
-    return { ...data, features: { ...data.features, bedrooms: 0, roomCount: undefined, bathrooms: undefined, layoutNotation: undefined } };
-  }
-  return data;
+  const features = { ...data.features };
+  if (rule === "hidden") Object.assign(features, { bedrooms: 0, roomCount: undefined, bathrooms: undefined });
+  if (!hasLayoutNotation(data.propertyType)) features.layoutNotation = undefined;
+  if (!hasFloor(data.propertyType)) features.etage = undefined;
+  return { ...data, features };
 }

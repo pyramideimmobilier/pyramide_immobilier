@@ -11,9 +11,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const req = createRequire(path.join(root, "package.json"));
 const { createJiti } = req("jiti");
 const jiti = createJiti(import.meta.url, { alias: { "@": root } });
-const { roomFieldsRule, withoutHiddenRoomFields } = await jiti.import(path.join(root, "lib/listing-fields.ts"));
+const { roomFieldsRule, withoutHiddenRoomFields, hasLayoutNotation, hasFloor } = await jiti.import(path.join(root, "lib/listing-fields.ts"));
 const { generateSocialPublicationDescription } = await jiti.import(path.join(root, "lib/social-publication-description.ts"));
-const { listingSchema } = await jiti.import(path.join(root, "lib/validators/listing.ts"));
+const { listingSchema, listingCreateSchema } = await jiti.import(path.join(root, "lib/validators/listing.ts"));
 
 const base = {
   title: "Bien immobilier à Oran",
@@ -32,7 +32,10 @@ const problems = (data) => {
 };
 
 test("rules by type", () => {
-  assert.equal(roomFieldsRule("Appartement"), "required");
+  assert.equal(roomFieldsRule("Appartement"), "optional");
+  assert.equal(roomFieldsRule("Studio"), "optional");
+  assert.equal(roomFieldsRule("Duplex"), "optional");
+  assert.equal(roomFieldsRule("Penthouse"), "optional");
   assert.equal(roomFieldsRule("Villa"), "optional");
   assert.equal(roomFieldsRule("Maison"), "optional");
   assert.equal(roomFieldsRule("Terrain"), "hidden");
@@ -59,12 +62,14 @@ test("an empty number field counts as not filled", () => {
   assert.deepEqual(problems(listing("Villa", { area: 250, roomCount: "", bathrooms: "" })), []);
 });
 
-test("an apartment still needs its rooms and bathrooms", () => {
-  const missing = problems(listing("Appartement", { area: 90, layoutNotation: "F" }));
-  assert.ok(missing.includes("features.roomCount"), missing.join());
-  assert.ok(missing.includes("features.bathrooms"), missing.join());
+test("only the surface and the seller's phone are required, for every type", () => {
+  for (const type of ["Appartement", "Studio", "Villa", "Duplex", "Penthouse", "Maison", "Terrain", "Local Commercial"]) {
+    assert.deepEqual(problems(listing(type, { area: 90 })), [], type);
+    assert.ok(problems(listing(type, { area: "" })).includes("features.area"), type);
+    const created = listingCreateSchema.safeParse({ ...listing(type, { area: 90 }), sellerPhone: "" });
+    assert.ok(!created.success && created.error.issues.some((issue) => issue.path.join(".") === "sellerPhone"), type);
+  }
   const appartement = listing("Appartement", { area: 90, layoutNotation: "F", roomCount: 3, bathrooms: 1, etage: 2 });
-  assert.deepEqual(problems(appartement), []);
   const text = generateSocialPublicationDescription(appartement);
   assert.match(text, /Nombre de pièces : F3/);
   assert.match(text, /Salles de bain : 1/);
@@ -80,6 +85,21 @@ test("land and commercial premises: room values typed before changing the type a
     assert.doesNotMatch(text, /pièces|Salles de bain|F3/);
     assert.match(text, /Superficie : 120 m²/);
   }
+});
+
+test("duplex and penthouse show the F/T notation without requiring it", () => {
+  for (const type of ["Duplex", "Penthouse"]) {
+    assert.equal(hasLayoutNotation(type), true);
+    assert.deepEqual(problems(listing(type, { area: 180 })), []);
+  }
+  assert.equal(hasLayoutNotation("Villa"), false);
+});
+
+test("land has no floor: hidden, dropped and never in the description", () => {
+  assert.equal(hasFloor("Terrain"), false);
+  assert.equal(withoutHiddenRoomFields(listing("Terrain", { area: 500, etage: 2 })).features.etage, undefined);
+  assert.doesNotMatch(generateSocialPublicationDescription(listing("Terrain", { area: 500, etage: 2 })), /Étage/);
+  assert.match(generateSocialPublicationDescription(listing("Local Commercial", { area: 80, etage: 1 })), /Étage : 1/);
 });
 
 test("the surface stays required for every type", () => {
