@@ -34,6 +34,7 @@ import { Card, CardContent, CardHeader } from "../ui/card";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import PhoneActionLink from "@/components/PhoneActionLink";
 import { generateSocialPublicationDescription } from "@/lib/social-publication-description";
+import { filledCount, roomFieldsRule } from "@/lib/listing-fields";
 import { getListingPotential } from "@/lib/listing-potential";
 
 const LocationMap = dynamic(() => import("./LocationMap"), { ssr: false });
@@ -197,12 +198,17 @@ export default function ListingInfo({
             }`}
           />
         )}
-        <Stat icon={Bed} label="Chambres" value={listing.features.bedrooms} />
-        <Stat
-          icon={Bath}
-          label="Salles de bain"
-          value={listing.features.bathrooms}
-        />
+        {/* Only what the type has and what was filled: no « 0 » for a villa left empty, nothing for land or premises. */}
+        {roomFieldsRule(listing.propertyType) !== "hidden" && filledCount(listing.features.bedrooms) && (
+          <Stat icon={Bed} label="Chambres" value={listing.features.bedrooms} />
+        )}
+        {roomFieldsRule(listing.propertyType) !== "hidden" && filledCount(listing.features.bathrooms) && (
+          <Stat
+            icon={Bath}
+            label="Salles de bain"
+            value={listing.features.bathrooms}
+          />
+        )}
         <Stat
           icon={Ruler}
           label="Surface"

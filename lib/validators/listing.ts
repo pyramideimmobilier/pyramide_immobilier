@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { PROPERTY_TYPES } from "@/constants/values";
+import { filledCount, roomFieldsRule } from "@/lib/listing-fields";
+
+/** An empty number field (empty text, null or not a number) counts as not filled. */
+const emptyToUndefined = (value: unknown) =>
+  value === "" || value === null || (typeof value === "number" && Number.isNaN(value)) ? undefined : value;
 
 /* ---------------------------------
    Reusable Enums
@@ -58,8 +63,9 @@ export const listingSchema = z
     features: z.object({
       bedrooms: z.coerce.number().min(0).max(20),
       layoutNotation: z.enum(["F", "T"]).optional(),
-      roomCount: z.coerce.number().min(1).max(20).optional(),
-      bathrooms: z.coerce.number().min(0).max(20),
+      roomCount: z.preprocess(emptyToUndefined, z.coerce.number().min(1).max(20).optional()),
+      // Required for an apartment only (see below); a villa may leave it empty, land and premises have none.
+      bathrooms: z.preprocess(emptyToUndefined, z.coerce.number().min(0).max(20).optional()),
       facade: z.preprocess(
         (value) => (value === "" ? undefined : value),
         z.coerce.number().min(1).max(4).optional()
@@ -134,6 +140,15 @@ export const listingSchema = z
         message: "Type de bien personnalisé requis",
         path: ["propertyTypeCustom"],
       });
+    }
+    if (roomFieldsRule(data.propertyType) === "required") {
+      if (!filledCount(data.features.bathrooms)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Nombre de salles de bain requis",
+          path: ["features", "bathrooms"],
+        });
+      }
     }
     if (data.propertyType === "Appartement") {
       if (!data.features.layoutNotation) {

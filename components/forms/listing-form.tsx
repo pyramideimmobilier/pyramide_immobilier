@@ -50,6 +50,7 @@ import ROUTES from "@/constants/routes";
 import { COUNTRY_CODES, type CountryId } from "@/lib/country-codes";
 import { formatPriceAlgeria } from "@/lib/utils";
 import { Textarea } from "../ui/textarea";
+import { roomFieldsRule, withoutHiddenRoomFields } from "@/lib/listing-fields";
 import { generateListingTitle } from "@/lib/listing-title";
 import {
   getListingPotential,
@@ -171,7 +172,7 @@ export default function ListingForm({
             bedrooms: 0,
             layoutNotation: "F",
             roomCount: 3,
-            bathrooms: 0,
+            bathrooms: undefined,
             area: 0,
             etage: undefined,
             nombreEtages: undefined,
@@ -201,6 +202,11 @@ export default function ListingForm({
   });
 
   const selectedPropertyType = form.watch("propertyType");
+  // Apartment: rooms and bathrooms required. Villa, house…: optional. Land and commercial premises: none.
+  const roomFields = roomFieldsRule(selectedPropertyType);
+  const optionalLabel = roomFields === "optional" ? (
+    <span className="text-muted-foreground text-xs font-normal"> (optionnel)</span>
+  ) : null;
   const propertyTypeCustom = form.watch("propertyTypeCustom");
   const layoutNotation = form.watch("features.layoutNotation");
   const roomCount = form.watch("features.roomCount");
@@ -208,6 +214,13 @@ export default function ListingForm({
   const city = form.watch("location.city");
   const district = form.watch("location.district");
   const address = form.watch("location.address");
+
+  // A new property starts as an F3 apartment: for another type, the untouched « 3 » would not be the agent's own number.
+  useEffect(() => {
+    if (isEditMode || form.getFieldState("features.roomCount").isDirty) return;
+    // react-hook-form ignores undefined here: null empties the field and the form reads it as not filled.
+    form.setValue("features.roomCount", selectedPropertyType === "Appartement" ? 3 : (null as unknown as undefined));
+  }, [form, isEditMode, selectedPropertyType]);
 
   useEffect(() => {
     if (isEditMode) return;
@@ -223,7 +236,8 @@ export default function ListingForm({
     );
   }, [address, city, district, form, furnished, isEditMode, layoutNotation, propertyTypeCustom, roomCount, selectedPropertyType]);
 
-  const onSubmit = (data: ListingFormValues) => {
+  const onSubmit = (values: ListingFormValues) => {
+    const data = withoutHiddenRoomFields(values);
     startTransition(async () => {
       try {
         const result = isEditMode
@@ -585,47 +599,63 @@ export default function ListingForm({
                     />
                   </>
                 )}
-                <FormField
-                  control={form.control}
-                  name="features.roomCount"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Nombre de pièces</FormLabel>
-                      <FormControl>
-                        <Input type="number" min={1} max={20} {...field} />
-                      </FormControl>
-                      {selectedPropertyType === "Appartement" && (
-                        <FormDescription>
-                          Définit la typologie, par exemple F3 ou T3.
-                        </FormDescription>
+                {roomFields !== "hidden" && (
+                  <>
+                    <FormField
+                      control={form.control}
+                      name="features.roomCount"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Nombre de pièces{optionalLabel}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={field.value ?? ""}
+                              onChange={(e) =>
+                                field.onChange(
+                                  e.target.value === ""
+                                    ? undefined
+                                    : Number(e.target.value)
+                                )
+                              }
+                            />
+                          </FormControl>
+                          {selectedPropertyType === "Appartement" && (
+                            <FormDescription>
+                              Définit la typologie, par exemple F3 ou T3.
+                            </FormDescription>
+                          )}
+                          <FormMessage />
+                        </FormItem>
                       )}
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="features.bathrooms"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Salles de bain</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          value={field.value ?? ""}
-                          onChange={(e) =>
-                            field.onChange(
-                              e.target.value === ""
-                                ? undefined
-                                : Number(e.target.value)
-                            )
-                          }
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                    />
+                    <FormField
+                      control={form.control}
+                      name="features.bathrooms"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Salles de bain{optionalLabel}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              value={field.value ?? ""}
+                              onChange={(e) =>
+                                field.onChange(
+                                  e.target.value === ""
+                                    ? undefined
+                                    : Number(e.target.value)
+                                )
+                              }
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </>
+                )}
                 <FormField
                   control={form.control}
                   name="features.area"
@@ -633,6 +663,7 @@ export default function ListingForm({
                     <FormItem>
                       <FormLabel>Surface (m²)</FormLabel>
                       <Input type="number" {...field} />
+                      <FormMessage />
                     </FormItem>
                   )}
                 />
