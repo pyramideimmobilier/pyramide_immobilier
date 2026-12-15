@@ -108,3 +108,74 @@ export function memoFor(question: string, limit = 6) {
   if (example && lines.length < 4) lines.push(`Ex. « ${example.question} » → ${example.expected}`);
   return lines.length ? `\nAgency memo (Oran, Algeria):\n- ${lines.join("\n- ")}` : "";
 }
+
+// ─── Demandes intéressantes (règles du gérant, 15/12/2026) ───────────────────────────────────────────
+// 1 milliard = 10 000 000 DA. A buyer whose maximum budget (or minimum when only that is known) reaches the
+// threshold of his kind of demand is an interesting opportunity. The most demanding rule that matches wins.
+
+export type DemandLevel = "intéressante" | "très intéressante";
+export type InterestingDemand = {
+  label: string; level: DemandLevel; minBudget: number;
+  /** Wanted property types, as in the client file (wantedPropertyType); empty = any type. */
+  types: string[];
+  /** Exact number of rooms asked (F3 = 3), when the rule is about one typology. */
+  rooms?: number;
+  /** Words that must be in the client's notes, wanted type or preferred location (memoPlain form). */
+  words?: string[];
+};
+
+const milliards = (value: number) => value * 10_000_000;
+
+export const interestingDemands: InterestingDemand[] = [
+  { label: "villa moderne dès 10 milliards", level: "très intéressante", minBudget: milliards(10), types: ["villa"], words: ["moderne", "neuve", "contemporaine"] },
+  { label: "vieille bâtisse dès 5 milliards", level: "très intéressante", minBudget: milliards(5), types: ["villa", "maison", "autre", ""], words: ["vieille batisse", "vieilles batisses", "batisse", "ancienne", "a renover", "a demolir", "carcasse", "dar 9dima", "dar qdima"] },
+  { label: "appartement vue sur mer directe, 1re ligne, dès 5 milliards", level: "très intéressante", minBudget: milliards(5), types: ["appartement"], words: ["vue sur mer", "vue mer", "front de mer", "premiere ligne", "1ere ligne", "1re ligne", "pieds dans l eau"] },
+  { label: "local commercial dès 5 milliards", level: "très intéressante", minBudget: milliards(5), types: ["local commercial", "commercial", "local"] },
+  { label: "villa dès 5 à 6 milliards", level: "très intéressante", minBudget: milliards(5), types: ["villa"] },
+  { label: "appartement F4 dès 3 milliards", level: "très intéressante", minBudget: milliards(3), types: ["appartement"], rooms: 4 },
+  { label: "appartement F3 dès 2 milliards", level: "intéressante", minBudget: milliards(2), types: ["appartement"], rooms: 3 },
+];
+
+export type DemandCriteria = {
+  type?: string; budgetMax?: number; budgetMin?: number; priceCurrency?: string;
+  wantedPropertyType?: string; rooms?: number; roomsMax?: number; extraNotes?: string; preferredLocation?: string;
+};
+
+/** The interesting-demand rule a buyer meets, or null (sellers, renters, foreign currency and missing budgets never do). */
+export function interestingDemand(client: DemandCriteria): InterestingDemand | null {
+  if (client.type && !["BUYER", "INVESTOR"].includes(client.type)) return null;
+  if (client.priceCurrency && client.priceCurrency !== "DZD") return null;
+  const budget = client.budgetMax ?? client.budgetMin;
+  if (typeof budget !== "number" || !(budget > 0)) return null;
+  const type = memoPlain(client.wantedPropertyType ?? "").trim();
+  const text = memoPlain([client.wantedPropertyType, client.extraNotes, client.preferredLocation].filter(Boolean).join(" "));
+  // F3 ou F4 (rooms 3, roomsMax 4) is both an F3 and an F4 demand.
+  const roomsAsked = (rooms: number) => client.rooms !== undefined && (client.roomsMax !== undefined ? client.rooms <= rooms && rooms <= client.roomsMax : client.rooms === rooms);
+  return interestingDemands.find((rule) =>
+    budget >= rule.minBudget
+    && (!rule.types.length || rule.types.includes(type) || (type === "" && rule.types.includes("")))
+    && (rule.rooms === undefined || roomsAsked(rule.rooms))
+    && (!rule.words || rule.words.some((word) => has(text, word)))) ?? null;
+}
+
+/** « Demande très intéressante (F4 dès 3 milliards) », or "" for an ordinary demand. */
+export function interestingDemandNote(client: DemandCriteria) {
+  const rule = interestingDemand(client);
+  return rule ? `Demande ${rule.level} (${rule.label})` : "";
+}
+
+/** One prompt line on the thresholds, only when the question is about interesting demands or opportunities. */
+export function interestingDemandsMemo(question: string) {
+  const text = memoPlain(question);
+  if (!/ (?:interessant\w*|opportunit\w*|bonnes? affaires?|serieux|chauds?|mzyan\w*|mlee7\w*) /u.test(text)) return "";
+  return `\nDemandes intéressantes de l'agence (acheteurs, budget max) : ${interestingDemands.map((rule) => `${rule.label} = ${rule.level}`).join(" ; ")}.`;
+}
+
+/** « clients intéressants », « demandes intéressantes », « les bonnes opportunités », « clients mzyanin »: the list by thresholds. */
+export function interestingClientsQuestion(question: string) {
+  const text = memoPlain(question);
+  if (/ (?:ajoute|ajouter|cree|creer|zid|retiens|sache|saches|apprends|memorise|3qel|khass\w*) /u.test(text)) return false;
+  return / (?:clients?|demandes?|acheteurs?|dossiers?|opportunites?) /u.test(text)
+    && / (?:interessant\w*|opportunites?|bonnes? affaires?|mzyan\w*|mlee7\w*|mli7\w*) /u.test(text)
+    && text.trim().split(" ").length <= 14;
+}

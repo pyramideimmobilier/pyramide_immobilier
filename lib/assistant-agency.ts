@@ -28,7 +28,8 @@ import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type As
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
 import { addFollowUpNote } from "@/lib/assistant-followup-add";
-import { memoFor } from "@/lib/assistant-memo";
+import { interestingClientsQuestion, interestingDemandNote, interestingDemandsMemo, memoFor, type DemandCriteria } from "@/lib/assistant-memo";
+import { aboutAgency, looksDarija, saveTaughtRule, taughtRulesFor, teachingIn, teachingRequest } from "@/lib/assistant-teach";
 import { correctionsFor } from "@/lib/assistant-feedback";
 import { clientLabel, readContextClient, saveClientFact } from "@/lib/assistant-client-facts";
 import { clientFactIn, clientSearchQuestion, followUpNoteRequest, mentionsClient, mentionsProperty, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
@@ -63,6 +64,8 @@ const agencyPlanSchema = z.object({
   intent: z.enum(datasets),
   personal: z.object({ text: z.string().trim().min(1).max(3000).nullish(), delayMinutes: z.number().positive().max(525600).nullish(), date: z.string().nullish(), time: z.string().nullish() }).nullish(),
   queries: analyticsSchema.nullish(),
+  // « clients intéressants »: only the buyers whose demand meets the manager's thresholds (lib/assistant-memo.ts).
+  interestingOnly: z.boolean().nullish(),
   requestTarget: z.string().trim().min(1).max(120).nullish(),
   archiveEntity: z.enum(["CLIENT", "LISTING"]).nullish(),
   closedSince: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -421,6 +424,14 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
     return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
+  // « Je veux que tu saches que… », « retiens que… », « 3qel bli… », or the answer to « que souhaitez-vous mémoriser ? »:
+  // an agency rule from the manager (kept and used in later prompts), a personal note otherwise. Never asked twice.
+  const taught = draft ? null : teachingRequest(question, history, lastAssistantAnswer);
+  if (taught) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
+    if (taught.agency && (isAgencyScope(access) || taught.explicit)) return { ...await saveTaughtRule(access, taught.text, language), conversationTitle: "Règles de l’agence", interpretation: "ai" as const };
+    return { ...await personalMemory(access, "remember_note", taught.text, question, lastAssistantAnswer, language, history.slice(-1)), conversationTitle: "Notes personnelles", interpretation: "ai" as const };
+  }
   // « Ajoute dans le suivi de X que j'ai proposé V-0000584 », « zid f suivi… »: a new suivi entry, never the relances list.
   const followUpNote = followUpNoteRequest(question);
   if (followUpNote) return { ...await addFollowUpNote(access, followUpNote, clientContextId ?? visit?.clientId, visit?.listingId ?? listingContextId), conversationTitle: titleForAssistantIntent("followups"), interpretation: "ai" as const };
@@ -443,6 +454,11 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const plan = agencyPlanSchema.parse({ intent: "clients", count: true, language, period: newClients.period });
     return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("clients") };
   }
+  // « Clients intéressants », « les bonnes opportunités », « chkoun l clients mzyanin »: the manager's thresholds, no model.
+  if (!draft && interestingClientsQuestion(question)) {
+    const plan = agencyPlanSchema.parse({ intent: "clients", language: looksDarija(question) ? "darija" : language, interestingOnly: true });
+    return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: "Demandes intéressantes" };
+  }
   const searched = draft ? null : clientSearchQuestion(question, Boolean(clientContextId));
   if (searched !== null) {
     const plan = agencyPlanSchema.parse({ intent: "property_match", language, ...(searched ? { client: searched } : { useClientContext: true }) });
@@ -451,13 +467,14 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   // « il », « ce client », « ce bien », « lih »: the model is told who and which property, by name and reference.
   const contextClientId = clientContextId ?? visit?.clientId;
   const contextListingId = visit?.listingId ?? listingContextId;
-  const [named, property, corrections] = await Promise.all([
+  const [named, property, corrections, taughtRules] = await Promise.all([
     contextClientId && mentionsClient(question) ? readContextClient(access, undefined, contextClientId) : null,
     contextListingId && /^[a-f0-9]{24}$/i.test(contextListingId) && mentionsProperty(question) ? Listing.findById(contextListingId).select("referenceCode title").lean<{ referenceCode?: string; title?: string }>() : null,
     correctionsFor(question),
+    taughtRulesFor(question),
   ]);
   const extra: PromptExtra = {
-    lines: memoFor(question) + corrections + (named || property ? "\nPronouns (il, elle, lui, ce client, howa, lih / ce bien, had l bien) in the latest question mean currentClient / currentProperty." : ""),
+    lines: memoFor(question) + interestingDemandsMemo(question) + corrections + taughtRules + (named || property ? "\nPronouns (il, elle, lui, ce client, howa, lih / ce bien, had l bien) in the latest question mean currentClient / currentProperty." : ""),
     ...(named ? { currentClient: [clientLabel(named), named.referenceCode].filter(Boolean).join(" · ") } : {}),
     ...(property ? { currentProperty: property.referenceCode || property.title } : {}),
   };
@@ -466,7 +483,9 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   const explicitClientPhone = explicitPhoneIn(question);
   if (explicitClientPhone && ["clients", "hot", "unfollowed", "property_match", "visit_proposal", "client_message", "confirm_visit"].includes(plan.intent)) plan.client = explicitClientPhone;
   if (plan.intent === "direct_message") return { ...await draftDirectMessage(access, question, plan.language), conversationTitle: "Message personnel", interpretation: "ai" };
-  if (plan.intent === "remember_note" || plan.intent === "recall_notes") return { ...await personalMemory(access, plan.intent, plan.personal?.text, question, lastAssistantAnswer, plan.language), conversationTitle: "Notes personnelles", interpretation: "ai" };
+  // « Mémorise : une demande F3 dès 2 milliards est intéressante » from the manager: an agency rule, not a private note.
+  if (plan.intent === "remember_note" && isAgencyScope(access) && aboutAgency(question)) return { ...await saveTaughtRule(access, teachingIn(question)?.rule || question, plan.language), conversationTitle: "Règles de l’agence", interpretation: "ai" };
+  if (plan.intent === "remember_note" || plan.intent === "recall_notes") return { ...await personalMemory(access, plan.intent, plan.personal?.text, question, lastAssistantAnswer, plan.language, history.slice(-1)), conversationTitle: "Notes personnelles", interpretation: "ai" };
   if (plan.intent === "personal_reminder") {
     const data = plan.personal;
     const now = new Date();
@@ -1004,7 +1023,8 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     inactivityPeriod = window.start ? " · " + formatInTimeZone(window.start, timeZone, "dd/MM/yyyy") +
       " → " + formatInTimeZone(new Date(window.end.getTime() - 1), timeZone, "dd/MM/yyyy") : "";
   }
-  const label = plan.intent === "hot" ? say("Clients chauds", "Hot clients", "الزبائن المهتمين", "Clients chauds")
+  const label = plan.interestingOnly ? say("Demandes intéressantes", "Interesting demands", "طلبات مهمة", "Demandes intéressantes")
+    : plan.intent === "hot" ? say("Clients chauds", "Hot clients", "الزبائن المهتمين", "Clients chauds")
     : plan.intent === "unfollowed" ? say("Clients sans suivi", "Clients without follow-up", "الزبائن بلا متابعة", "Clients bla suivi") + inactivityPeriod
     : clientLabel;
   const shownLabel = unassignedOnly ? label + " · " + say("Non attribués", "Unassigned", "بلا موظف", "Bla agent") : label;
@@ -1050,6 +1070,20 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       }),
     };
   }
+  // The manager's thresholds: « Demande très intéressante (F4 dès 3 milliards) » next to each buyer who meets one.
+  const demandNotes = new Map<string, string>();
+  if (!plan.count && clients.length) {
+    const criteria = await Client.find({ _id: { $in: clients.map((client) => client._id) } })
+      .select("type budgetMax budgetMin priceCurrency wantedPropertyType rooms roomsMax extraNotes preferredLocation").lean<(DemandCriteria & { _id: unknown })[]>();
+    for (const client of criteria) {
+      const note = interestingDemandNote(client);
+      if (note) demandNotes.set(String(client._id), note);
+    }
+  }
+  if (plan.interestingOnly) {
+    const kept = clients.filter((client) => demandNotes.has(String(client._id)));
+    clients.splice(0, clients.length, ...kept);
+  }
   // Resolve a named client from the authorized result set if the model omitted its name.
   const normalizedQuestion = normalize(question);
   const named = !plan.client && !latest && !plan.groupByAgent && plan.intent === "clients" && !plan.count
@@ -1061,7 +1095,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     : [];
   const rowFor = (client: ClientRow) => ({
     label: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode || clientLabel,
-    detail: [[client.firstName, client.lastName].some(Boolean) ? client.referenceCode : undefined, knownOwner(client.assignedAgent), client.city, client.clientTemperature, client.type,
+    detail: [[client.firstName, client.lastName].some(Boolean) ? client.referenceCode : undefined, demandNotes.get(String(client._id)), knownOwner(client.assignedAgent), client.city, client.clientTemperature, client.type,
       client.wantedPropertyType, typeof client.budgetMax === "number" ? `${client.budgetMax} ${client.priceCurrency || "DZD"}` : undefined,
       client.lastContactedAt ? say("Dernier contact", "Last contact", "آخر تواصل", "Dernier contact") + " : " + stamp(client.lastContactedAt) : undefined,
       client.phone, client.email,
@@ -1095,7 +1129,8 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
         `${say("Budget minimum et maximum", "Minimum and maximum budget", "الحد الأدنى والأقصى للميزانية", "Budget minimum w maximum")}: ${budget.join(" · ")}`,
         `${say("Surface souhaitée", "Desired size", "المساحة المطلوبة", "Surface recherchée")}: ${client.wantedAreaMin ? `${client.wantedAreaMin} m² minimum` : client.wantedArea ? `${client.wantedArea} m²` : missing}`,
         `${say("Nombre de pièces souhaité", "Desired rooms", "عدد الغرف المطلوبة", "Nombre de pièces")}: ${client.rooms ?? missing}`,
-      ].join("\n"),
+        demandNotes.get(String(client._id)) ?? "",
+      ].filter(Boolean).join("\n"),
       records: [rowFor(client)],
       clientContextId: String(client._id),
     };

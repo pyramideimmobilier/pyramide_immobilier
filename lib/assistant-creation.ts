@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { interestingDemandNote } from "@/lib/assistant-memo";
 import ROUTES from "@/constants/routes";
 import { canUseAssistantOperations, isElevatedRole, PROPERTY_TYPES, UNIT_TYPES } from "@/constants/values";
 import { checkClientPhone, createClient } from "@/lib/actions/client.action";
@@ -339,6 +340,8 @@ export async function createFromAssistant(
           : typeof client.wantedArea === "number" ? `• ${copy("Surface", "Area", "المساحة", "Surface")} · ${client.wantedArea} m²` : "",
         typeof client.budgetMax === "number" ? `• ${copy("Budget maximum", "Maximum budget", "الميزانية القصوى", "Budget maximum")} · ${new Intl.NumberFormat("fr-DZ").format(client.budgetMax)} ${client.priceCurrency || "DZD"}` : "",
         client.extraNotes ? `\n${copy("Notes", "Notes", "ملاحظات", "Notes")}\n${client.extraNotes}` : "",
+        // The manager's thresholds (lib/assistant-memo.ts): « Demande très intéressante (F4 dès 3 milliards) ».
+        interestingDemandNote(client) ? `\n${interestingDemandNote(client)}` : "",
       ].filter(Boolean).join("\n"),
       creationContext: null,
       clientContextId: client._id,
