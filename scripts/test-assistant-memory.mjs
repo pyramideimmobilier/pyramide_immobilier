@@ -82,8 +82,20 @@ test("no client in the conversation: not written, left to the model", async () =
   await assert.rejects(answerAgencyQuestion("il revient en janvier", [], scope));
   assert.equal(await notes(), before);
 });
-test("👎 correction found again for a close question, not for another one", async () => {
-  await feedback.saveAssistantFeedback({ question: "combien de visites cette semaine pour Karim", answer: "0 visite", correction: "Compter les visites de tous les agents, pas seulement les miennes", userId: scope.userId, role: "MANAGER", conversationId: marker });
-  assert.match(await feedback.correctionsFor("combien de visites pour Karim cette semaine ?"), /tous les agents/);
-  assert.equal(await feedback.correctionsFor("liste des biens à Bir El Djir"), "");
+test("👎 keeps the whole conversation once, a second click takes it back, nothing goes into the prompts", async () => {
+  const entry = { question: "combien de visites cette semaine pour Karim", answer: "0 visite", intent: "Visites", userId: scope.userId, role: "MANAGER", owner: `test-flag-${marker}`, conversationId: marker };
+  const thread = [{ question: "les visites de Karim", answer: "Karim a 2 visites." }, { question: entry.question, answer: entry.answer }];
+  await db.collection("assistant_conversations").insertOne({ _id: `${entry.owner}:latest`, owner: entry.owner, threads: [{ id: marker, title: "Visites", updatedAt: new Date(), messages: thread }] });
+  try {
+    await feedback.flagAssistantAnswer({ ...entry, flagged: true });
+    await feedback.flagAssistantAnswer({ ...entry, flagged: true });
+  } finally {
+    await db.collection("assistant_conversations").deleteOne({ _id: `${entry.owner}:latest` });
+  }
+  const rows = await db.collection("assistant_feedback").find({ type: "flag", conversationId: marker }).toArray();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].conversation, thread);
+  await feedback.flagAssistantAnswer({ ...entry, flagged: false });
+  assert.equal(await db.collection("assistant_feedback").countDocuments({ type: "flag", conversationId: marker }), 0);
+  assert.equal(feedback.correctionsFor, undefined);
 });

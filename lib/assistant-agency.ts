@@ -30,7 +30,6 @@ import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assi
 import { addFollowUpNote } from "@/lib/assistant-followup-add";
 import { currentInterestingDemands, demandInQuestion, interestingClientsQuestion, interestingDemand, interestingDemandNote, interestingDemandsMemo, memoFor, thresholdChange, type DemandCriteria } from "@/lib/assistant-memo";
 import { aboutAgency, loadThresholds, looksDarija, saveTaughtRule, saveThreshold, taughtRulesFor, teachingIn, teachingRequest } from "@/lib/assistant-teach";
-import { correctionsFor } from "@/lib/assistant-feedback";
 import { clientLabel, readContextClient, saveClientFact } from "@/lib/assistant-client-facts";
 import { clientFactIn, clientSearchQuestion, followUpNoteRequest, mentionsClient, mentionsProperty, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
 
@@ -490,14 +489,13 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   // « il », « ce client », « ce bien », « lih »: the model is told who and which property, by name and reference.
   const contextClientId = clientContextId ?? visit?.clientId;
   const contextListingId = visit?.listingId ?? listingContextId;
-  const [named, property, corrections, taughtRules] = await Promise.all([
+  const [named, property, taughtRules] = await Promise.all([
     contextClientId && mentionsClient(question) ? readContextClient(access, undefined, contextClientId) : null,
     contextListingId && /^[a-f0-9]{24}$/i.test(contextListingId) && mentionsProperty(question) ? Listing.findById(contextListingId).select("referenceCode title").lean<{ referenceCode?: string; title?: string }>() : null,
-    correctionsFor(question),
     taughtRulesFor(question),
   ]);
   const extra: PromptExtra = {
-    lines: memoFor(question) + interestingDemandsMemo(question) + corrections + taughtRules + (named || property ? "\nPronouns (il, elle, lui, ce client, howa, lih / ce bien, had l bien) in the latest question mean currentClient / currentProperty." : ""),
+    lines: memoFor(question) + interestingDemandsMemo(question) + taughtRules + (named || property ? "\nPronouns (il, elle, lui, ce client, howa, lih / ce bien, had l bien) in the latest question mean currentClient / currentProperty." : ""),
     ...(named ? { currentClient: [clientLabel(named), named.referenceCode].filter(Boolean).join(" · ") } : {}),
     ...(property ? { currentProperty: property.referenceCode || property.title } : {}),
   };

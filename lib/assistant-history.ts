@@ -158,6 +158,12 @@ export async function readConversations(owner: string) {
   }));
 }
 
+/** Every question and answer of one conversation, oldest first (kept with a 👎, lib/assistant-feedback.ts). */
+export async function conversationMessages(owner: string, id: string) {
+  const threads = await readStored(owner, true);
+  return (threads.find((thread) => thread.id === id)?.messages ?? []).map(({ question, answer }) => ({ question, answer }));
+}
+
 export async function recentConversation(owner: string, id: string) {
   const threads = await readStored(owner);
   const messages = threads.find((thread) => thread.id === id)?.messages ?? [];
