@@ -179,3 +179,23 @@ export function interestingClientsQuestion(question: string) {
     && / (?:interessant\w*|opportunites?|bonnes? affaires?|mzyan\w*|mlee7\w*|mli7\w*) /u.test(text)
     && text.trim().split(" ").length <= 14;
 }
+
+/**
+ * « Un acheteur F4 avec 3,5 milliards, c'est une demande intéressante ? »: the criteria written in the question,
+ * or null when it is not such a question (no « intéressant », no budget in milliards or DA).
+ */
+export function demandInQuestion(question: string): DemandCriteria | null {
+  const text = memoPlain(question.replace(/(\d),(\d)/g, "$1.$2"));
+  if (!/ (?:interessant\w*|mzyan\w*|mlee7\w*|mli7\w*|opportunite) /u.test(text)) return null;
+  if (/ (?:retiens|sache|saches|apprends|memorise|3qel|khass\w*) /u.test(text)) return null;
+  const raw = question.replace(/(\d),(\d)/g, "$1.$2").replace(/\s+/g, " ");
+  const milliard = raw.match(/(\d+(?:\.\d+)?)\s*(?:milliards?|mlyar|melyar|مليار)/i);
+  const da = raw.match(/(\d[\d\s]{5,})\s*(?:da|dzd|dinars?)\b/i);
+  const budget = milliard ? Number(milliard[1]) * 10_000_000 : da ? Number(da[1].replace(/\s/g, "")) : undefined;
+  if (!budget) return null;
+  const rooms = text.match(/ [ft] ?(\d) /u);
+  const type = / villas? /u.test(text) ? "Villa" : / (?:locals?|locaux) /u.test(text) ? "Local Commercial"
+    : / (?:maisons?|batisses?) /u.test(text) ? "Maison" : / terrains? /u.test(text) ? "Terrain"
+    : rooms || / (?:appartements?|apparts?) /u.test(text) ? "Appartement" : undefined;
+  return { type: "BUYER", budgetMax: budget, wantedPropertyType: type, rooms: rooms ? Number(rooms[1]) : undefined, extraNotes: question };
+}

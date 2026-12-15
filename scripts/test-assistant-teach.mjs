@@ -165,3 +165,13 @@ test("the demand note is in the prompt only for questions about interesting dema
   assert.match(memo.interestingDemandsMemo("est-ce que ce client est intéressant ?"), /F3 dès 2 milliards = intéressante/);
   assert.equal(memo.interestingDemandsMemo("combien de visites demain"), "");
 });
+
+test("« un F4 à 3,5 milliards, c'est intéressant ? »: answered from the thresholds without the model", async () => {
+  const yes = await answerAgencyQuestion("un acheteur qui cherche un F4 avec un budget de 3,5 milliards, c'est une demande intéressante ?", [], scope);
+  assert.equal(yes.answer, "Oui, c'est une demande très intéressante (appartement F4 dès 3 milliards).");
+  const no = await answerAgencyQuestion("un F3 à 1,5 milliard c'est intéressant ?", [], scope);
+  assert.match(no.answer, /^Non, elle n'atteint pas les seuils/);
+  const villa = await answerAgencyQuestion("villa moderne 12 milliards c'est intéressant ?", [], scope);
+  assert.match(villa.answer, /villa moderne dès 10 milliards/);
+  assert.equal(memo.demandInQuestion("clients intéressants"), null);
+});

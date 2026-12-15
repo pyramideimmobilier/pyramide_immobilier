@@ -28,7 +28,7 @@ import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type As
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
 import { addFollowUpNote } from "@/lib/assistant-followup-add";
-import { interestingClientsQuestion, interestingDemandNote, interestingDemandsMemo, memoFor, type DemandCriteria } from "@/lib/assistant-memo";
+import { demandInQuestion, interestingClientsQuestion, interestingDemand, interestingDemandNote, interestingDemands, interestingDemandsMemo, memoFor, type DemandCriteria } from "@/lib/assistant-memo";
 import { aboutAgency, looksDarija, saveTaughtRule, taughtRulesFor, teachingIn, teachingRequest } from "@/lib/assistant-teach";
 import { correctionsFor } from "@/lib/assistant-feedback";
 import { clientLabel, readContextClient, saveClientFact } from "@/lib/assistant-client-facts";
@@ -453,6 +453,17 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   if (newClients) {
     const plan = agencyPlanSchema.parse({ intent: "clients", count: true, language, period: newClients.period });
     return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("clients") };
+  }
+  // « Un acheteur F4 à 3,5 milliards, c'est intéressant ? »: answered from the manager's thresholds, no model.
+  const asked = draft ? null : demandInQuestion(question);
+  if (asked) {
+    const rule = interestingDemand(asked);
+    const darija = looksDarija(question);
+    const answer = rule
+      ? (darija ? `Ih, demande ${rule.level} (${rule.label}).` : `Oui, c'est une demande ${rule.level} (${rule.label}).`)
+      : (darija ? "La, ma wsaltch l seuil ta3 les demandes intéressantes." : "Non, elle n'atteint pas les seuils des demandes intéressantes.")
+        + `\n${interestingDemands.map((item) => `• ${item.label} : ${item.level}`).join("\n")}`;
+    return { answer, conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
   }
   // « Clients intéressants », « les bonnes opportunités », « chkoun l clients mzyanin »: the manager's thresholds, no model.
   if (!draft && interestingClientsQuestion(question)) {
