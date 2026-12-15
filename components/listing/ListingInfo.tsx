@@ -33,6 +33,7 @@ import {
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import PhoneActionLink from "@/components/PhoneActionLink";
+import ListingDescription from "@/components/listing/ListingDescription";
 import { generateSocialPublicationDescription } from "@/lib/social-publication-description";
 import { filledCount, hasFloor, roomFieldsRule } from "@/lib/listing-fields";
 import { getListingPotential } from "@/lib/listing-potential";
@@ -227,39 +228,7 @@ export default function ListingInfo({
       </div>
 
       {/* Description */}
-      <section>
-        <h2 className="font-semibold text-lg mb-3">Description</h2>
-        <div className="text-sm text-muted-foreground space-y-1 leading-relaxed">
-          {description.split("\n").map((line, i) => {
-            if (!line.trim()) return <div key={i} className="h-2" />;
-
-            // Key : Value lines — bold the key
-            const colonIdx = line.indexOf(" : ");
-            if (colonIdx !== -1) {
-              const key = line.slice(0, colonIdx);
-              const value = line.slice(colonIdx + 3);
-              return (
-                <p key={i}>
-                  <span className="font-medium text-foreground">{key}</span>
-                  {" : "}
-                  {value}
-                </p>
-              );
-            }
-
-            // First line (bold header)
-            if (i === 0) {
-              return (
-                <p key={i} className="font-semibold text-foreground text-base">
-                  {line}
-                </p>
-              );
-            }
-
-            return <p key={i}>{line}</p>;
-          })}
-        </div>
-      </section>
+      <ListingDescription description={description} />
 
       {isStaff && listing.location.coordinates && (
         <section>
