@@ -1,6 +1,8 @@
 // Fixed table of the words used to ask for property counts, in French, Algerian Darija (latin and arabic
 // letters) and mixed. The code decides which statistic is meant, so « validés » can never become closed deals.
 
+import { memoPattern } from "@/lib/assistant-memo";
+
 export type ListingState = "validated" | "published" | "active" | "pending" | "archived" | "deals";
 export type StatPeriod = "today" | "yesterday" | "week" | "last_week" | "month" | "last_month" | "year" | "all";
 
@@ -86,4 +88,52 @@ export function clientSearchQuestion(question: string, hasClientContext: boolean
   if (reference) return text.trim().split(" ").length <= 8 ? reference : null;
   // Without a reference: only a short « il cherche quoi » about the client already discussed.
   return hasClientContext && askWhat.test(text) && text.trim().split(" ").length <= 6 ? "" : null;
+}
+
+// « ajoute dans le suivi de +33… que j'ai proposé V-0000584 », « zid f suivi bli b3atlo V-0000584 »: a new suivi
+// entry for a client, never the list of relances. « mes suivis », « affiche les suivis » have no writing verb.
+// The words come from the agency memo (lib/assistant-memo.ts).
+const addToFollowUp = new RegExp(`${memoPattern("addVerbs")}(?: \\S+){0,3} ${memoPattern("followUp")}`, "u");
+const proposedWords = new RegExp(memoPattern("proposed"), "u");
+const visitedWords = new RegExp(memoPattern("visited"), "u");
+const whatsappWords = new RegExp(memoPattern("whatsapp"), "u");
+const callWords = new RegExp(memoPattern("call"), "u");
+const darijaWords = /\b(?:zid|zidi|zidli|ktb|kteb|ekteb|ktebli|kteblo|sajel|sajjel|sajli|sajal|bli|belli|beli|ta3|dyal|f|fel|lih|lah)\b/u;
+
+export type FollowUpNoteRequest = {
+  /** Property reference written in the message, upper case and 7 digits: V-0000584. */
+  listing?: string;
+  /** Client named in the message: phone, reference (BUY-00001) or name. */
+  client?: string;
+  /** What to note, as the user wrote it (after « que », « bli » or « : »). */
+  note: string;
+  proposed: boolean;
+  visited: boolean;
+  channel?: "WHATSAPP" | "CALL";
+  language: "fr" | "ar" | "darija";
+};
+
+/** An ADD to a client's suivi, or null (a list of relances or anything else is left to the rest of the assistant). */
+export function followUpNoteRequest(question: string): FollowUpNoteRequest | null {
+  const text = plainWords(question);
+  if (!addToFollowUp.test(text)) return null;
+  const listingMatch = question.match(/\b([VL])-?\s?(\d{3,7})\b/i);
+  const listing = listingMatch ? `${listingMatch[1].toUpperCase()}-${listingMatch[2].padStart(7, "0")}` : undefined;
+  const phone = [...question.matchAll(/(?<![\p{L}\d-])(?:\+|0)\d(?:[\d\s().-]*\d)(?![\p{L}\d])/gu)]
+    .map(([value]) => value.trim()).find((value) => /^\d{8,15}$/.test(value.replace(/\D/g, "")));
+  const reference = question.match(/\b(?:BUY|RENT|SELL|INV|INT)-\d{3,}\b/i)?.[0].toUpperCase();
+  // « suivi de Karim Benali que… », « suivi ta3 Karim bli… »
+  const named = question.match(/suivis?\s+(?:de|du|d['’]|ta3|ta3a|dyal|l|pour|of)\s*(.+?)(?=\s+(?:que|qu['’]|qu|bli|belli|beli|li|that)\b|\s*[:,;]|$)/iu)?.[1]?.trim();
+  const usableName = named && !/^(?:ce|cet|cette|le|la|mon|notre|lui|elle|client|cliente|had)\b/i.test(named)
+    && named.split(/\s+/).length <= 4 && !/\d/.test(named) ? named : undefined;
+  const note = (question.match(/(?:\b(?:que|qu['’]|qu(?=\s)|bli|belli|beli|that)\s*|:\s*)([\s\S]+)$/iu)?.[1] ?? "").trim();
+  return {
+    listing,
+    client: phone ?? reference ?? usableName,
+    note,
+    proposed: proposedWords.test(text),
+    visited: visitedWords.test(text),
+    channel: whatsappWords.test(text) ? "WHATSAPP" : callWords.test(text) ? "CALL" : undefined,
+    language: /[؀-ۿ]/.test(question) ? "ar" : darijaWords.test(text) ? "darija" : "fr",
+  };
 }

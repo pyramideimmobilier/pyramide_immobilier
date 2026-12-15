@@ -118,6 +118,10 @@ const cases = [
   ["darija", ["ch7al men client jdid had simana"], titled("Clients", "Analyse de l’agence")],
   ["darija", ["شحال من زبون جديد هذا الشهر"], titled("Clients", "Analyse de l’agence")],
   ["darija", ["chkoun les clients li ma 3ayatnalhomch men chhar"], titled("Clients sans suivi")],
+  // ---- Suivi: « ajoute dans le suivi » adds an entry, « mes suivis » stays a list
+  ["fr", ["Ajoute ce client : locataire F2 budget 60 000 Bir El Djir, tél +12025550149, source Facebook", "ajoute dans le suivi de +12025550149 que j ai proposer v-0000005"], says(/^Ajouté au suivi de .+ : bien V-0000005 proposé/)],
+  ["fr", ["mes suivis de la semaine"], titled("Relances clients")],
+  ["darija", ["zid client yechri F3 f Akid, +12025550150, 3ayat", "zid f suivi bli b3atlo V-0000005"], says(/^Tzad f suivi ta3 .+ : bien V-0000005 proposé/)],
 ];
 
 const progress = fs.existsSync(progressFile) && from ? JSON.parse(fs.readFileSync(progressFile, "utf8")) : { results: [] };
