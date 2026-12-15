@@ -21,7 +21,8 @@ const evaluate = (code, mocks = {}) => {
   return loaded.exports;
 };
 
-const words = evaluate(read("lib/assistant-stats-words.ts"));
+const memo = evaluate(read("lib/assistant-memo.ts"));
+const words = evaluate(read("lib/assistant-stats-words.ts"), { "@/lib/assistant-memo": memo });
 const phone = evaluate(read("lib/assistant-client-lookup.ts").split("\n").filter((line) => !line.startsWith("import")).join("\n").replace(/^/, read("lib/phone.ts").replace(/^export /gm, "") + "\n"));
 const { retryWhen } = evaluate(read("lib/assistant-model.ts"));
 
@@ -182,6 +183,25 @@ const followUpNotes = [
   ["darija", "warini les suivis ta3 had chhar", null],
 ];
 
+// Agency memo (lib/assistant-memo.ts): [language, phrase, text the lines sent to the model must contain, or null for none]
+const memoLines = [
+  ["darija", "zid client yekri F3 f Gambetta budget 50 alf, +12025550144", "50 alf = 50 000 DA"],
+  ["darija", "zid client yekri F3 f Gambetta budget 50 alf, +12025550144", "DA par mois"],
+  ["darija", "zid client yekri F3 f Gambetta budget 50 alf, +12025550144", "gambetta = Gambetta (Oran)"],
+  ["darija", "sajel client jdid yechri villa b 5 milliards", "10 000 000 DA"],
+  ["darija", "sajel client jdid yechri villa b 5 milliards", "yechri = acheteur"],
+  ["darija", "3andi client yhawes 3la F3, 3ayat", "3ayat = appel"],
+  ["darija", "chhal men produit validé lbare7", "≠ biens vendus"],
+  ["darija", "khalla 3arboun 20 mlyoun", "10 000 DA"],
+  ["fr", "zid client yekri F3 wela F4, F3 120 000 w F4 140 000", "roomsMax = 4"],
+  ["fr", "que cherche RENT-00001 ?", "référence client"],
+  ["fr", "mes suivis", "la liste"],
+  ["fr", "mes visites de demain", null],
+  ["fr", "combien de clients ce mois", null],
+  ["fr", "Source : Instagram", null],
+  ["darija", "من الفيسبوك", null],
+];
+
 const results = { fr: [0, 0], darija: [0, 0] };
 let failures = [];
 const check = (language, label, got, want) => {
@@ -220,6 +240,14 @@ test("an ADD to the suivi, never the relances list", () => {
     const got = words.followUpNoteRequest(phrase);
     check(language, phrase, got ? [got.listing ?? "-", got.client ?? "-", got.proposed ? "proposed" : got.visited ? "visited" : got.channel === "CALL" ? "call" : "-", got.channel === "WHATSAPP" ? "whatsapp" : ""].filter(Boolean).join(" ") : null, want);
   }
+});
+test("agency memo: only the lines the question needs", () => {
+  for (const [language, phrase, want] of memoLines) {
+    const lines = memo.memoFor(phrase);
+    check(language, `memo ${phrase} ${want ?? "(rien)"}`, want === null ? lines : lines.includes(want), want === null ? "" : true);
+  }
+  // A few dozen tokens at most: never the whole memo.
+  for (const [, phrase] of [...memoLines, ...followUpNotes, ...stats]) assert.ok(memo.memoFor(phrase).length < 600, phrase);
 });
 test("phone found in the message", () => {
   for (const [language, phrase, want] of phones) check(language, phrase, phone.explicitPhoneIn(phrase), want);

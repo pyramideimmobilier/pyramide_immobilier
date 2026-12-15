@@ -1,6 +1,8 @@
 // Fixed table of the words used to ask for property counts, in French, Algerian Darija (latin and arabic
 // letters) and mixed. The code decides which statistic is meant, so « validés » can never become closed deals.
 
+import { memoPattern } from "@/lib/assistant-memo";
+
 export type ListingState = "validated" | "published" | "active" | "pending" | "archived" | "deals";
 export type StatPeriod = "today" | "yesterday" | "week" | "last_week" | "month" | "last_month" | "year" | "all";
 
@@ -90,12 +92,12 @@ export function clientSearchQuestion(question: string, hasClientContext: boolean
 
 // « ajoute dans le suivi de +33… que j'ai proposé V-0000584 », « zid f suivi bli b3atlo V-0000584 »: a new suivi
 // entry for a client, never the list of relances. « mes suivis », « affiche les suivis » have no writing verb.
-const addVerbs = "(?:ajout\\w*|rajout\\w*|note|noter|notez|notes|mets|met|mettre|mettez|ecris|ecrit|ecrire|ecrivez|enregistre|enregistrer|enregistrez|add|log|zid|zidi|zidli|ktb|kteb|ekteb|ktebli|kteblo|sajel|sajjel|sajli|sajal)";
-const addToFollowUp = new RegExp(`\\b${addVerbs}\\b(?: \\S+){0,3} (?:suivis?|follow ?up)\\b|(?:زيد|اكتب|كتب|سجل|ضيف)(?: \\S+){0,3} (?:ال)?(?:متابعة|سويفي)`, "u");
-const proposedWords = /\b(?:propos\w*|envoy\w*|envoi\w*|ab3at\w*|ba3at\w*|b3at\w*|sift\w*|proposit\w*)\b|اقترحت|عرضت|بعثت|ابعثت/u;
-const visitedWords = /\b(?:visit\w*|zar|zaro|zarou|zaru)\b|زار|زارو/u;
-const whatsappWords = /\b(?:whatsapp|whatsap|watsap|wtsp|wsp|wa)\b|واتساب/u;
-const callWords = /\b(?:appel\w*|telephon\w*|3ayat\w*|3ayet\w*|called|call)\b|عيط|اتصل/u;
+// The words come from the agency memo (lib/assistant-memo.ts).
+const addToFollowUp = new RegExp(`${memoPattern("addVerbs")}(?: \\S+){0,3} ${memoPattern("followUp")}`, "u");
+const proposedWords = new RegExp(memoPattern("proposed"), "u");
+const visitedWords = new RegExp(memoPattern("visited"), "u");
+const whatsappWords = new RegExp(memoPattern("whatsapp"), "u");
+const callWords = new RegExp(memoPattern("call"), "u");
 const darijaWords = /\b(?:zid|zidi|zidli|ktb|kteb|ekteb|ktebli|kteblo|sajel|sajjel|sajli|sajal|bli|belli|beli|ta3|dyal|f|fel|lih|lah)\b/u;
 
 export type FollowUpNoteRequest = {
