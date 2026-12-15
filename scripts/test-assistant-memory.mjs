@@ -89,8 +89,13 @@ test("👎 keeps the whole conversation once, a second click takes it back, noth
   try {
     await feedback.flagAssistantAnswer({ ...entry, flagged: true });
     await feedback.flagAssistantAnswer({ ...entry, flagged: true });
+    // After a reload the page gets the mark back with the conversation.
+    const { readConversations } = load(path.join(root, "lib/assistant-history.ts"));
+    const [loaded] = (await readConversations(entry.owner, entry.userId)).filter((item) => item.id === marker);
+    assert.deepEqual(loaded.messages.map((message) => Boolean(message.flagged)), [false, true]);
   } finally {
     await db.collection("assistant_conversations").deleteOne({ _id: `${entry.owner}:latest` });
+    await db.collection("assistant_sessions").deleteOne({ _id: entry.owner });
   }
   const rows = await db.collection("assistant_feedback").find({ type: "flag", conversationId: marker }).toArray();
   assert.equal(rows.length, 1);

@@ -147,14 +147,25 @@ export async function continuousConversationId(owner: string) {
   return activate(owner, id, !existing);
 }
 
-export async function readConversations(owner: string) {
+/** The answers this user marked 👎 (lib/assistant-feedback.ts), as « conversation|question|answer » keys. */
+async function flaggedAnswers(userId?: string) {
+  if (!userId) return new Set<string>();
+  const mongoose = await dbConnect();
+  const rows = await mongoose.connection.db!.collection("assistant_feedback")
+    .find({ type: "flag", userId }, { projection: { conversationId: 1, question: 1, answer: 1 } }).limit(2000).toArray();
+  return new Set(rows.map((row) => `${row.conversationId}|${row.question}|${row.answer}`));
+}
+
+export async function readConversations(owner: string, userId?: string) {
   await continuousConversationId(owner);
+  const flagged = await flaggedAnswers(userId);
   return (await readStored(owner)).map(thread => ({
     ...thread,
     title: thread.customTitle ? thread.title : compactConversationTitle(thread.title),
     pinned: Boolean(thread.pinned),
     messages: thread.messages.map(({ question, title, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm }) =>
-      ({ question, conversationTitle: title, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm })),
+      ({ question, conversationTitle: title, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm,
+        flagged: flagged.has(`${thread.id}|${question}|${answer}`) || undefined })),
   }));
 }
 

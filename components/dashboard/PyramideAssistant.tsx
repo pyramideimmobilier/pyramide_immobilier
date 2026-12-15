@@ -176,7 +176,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
                 </div>
               )}
             </div>
-            <AssistantFeedback question={message.question} answer={message.answer} intent={message.conversationTitle} conversationId={conversationId ?? activeId} />
+            <AssistantFeedback key={`${conversationId ?? activeId}|${message.question}|${message.flagged ? 1 : 0}`} question={message.question} answer={message.answer} intent={message.conversationTitle} conversationId={conversationId ?? activeId} initiallyFlagged={Boolean(message.flagged)} />
           </div>
         ))}
         {sendingQuestion ? (

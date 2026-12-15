@@ -33,7 +33,7 @@ export async function GET() {
   const scope = { userId: user._id, role: user.role };
   try {
     const [conversations, briefing] = await Promise.all([
-      readConversations(assistantHistoryOwner(scope)),
+      readConversations(assistantHistoryOwner(scope), String(user._id)),
       Promise.all([readAssistantBriefing(scope), dailyAssistantPlan(scope)]).then(([counts, agenda]) => ({ ...counts, agenda })).catch(() => null),
     ]);
     const activeId = await continuousConversationId(assistantHistoryOwner(scope));
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
         id = changed ? await continuousConversationId(owner) : null;
       }
       if (!id) return NextResponse.json({ error: "Conversation introuvable." }, { status: 404 });
-      return NextResponse.json({ conversationId: id, conversations: await readConversations(owner) });
+      return NextResponse.json({ conversationId: id, conversations: await readConversations(owner, String(user._id)) });
     }
     const { question } = input.data;
     const conversationId = input.data.conversationId

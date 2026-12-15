@@ -10,6 +10,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 export type ResultRow = { label: string; detail?: string; href?: string; clientId?: string; kind?: "listing" | "document"; documentId?: string; reference?: string; price?: string; subtitle?: string; image?: string };
 
 export type Reply = {
+  /** This user marked the answer 👎 (kept with the conversation for review). */
+  flagged?: boolean;
   answer: string;
   conversationTitle?: string;
   interpretation?: "ai";
