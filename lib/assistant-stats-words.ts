@@ -137,3 +137,27 @@ export function followUpNoteRequest(question: string): FollowUpNoteRequest | nul
     language: /[؀-ۿ]/.test(question) ? "ar" : darijaWords.test(text) ? "darija" : "fr",
   };
 }
+
+// « il préfère WhatsApp », « il a un budget de 15 millions », « yerja3 f janvier »: an explicit fact about the
+// client of the conversation, to be written on the client's notes. Questions, requests and visit feedback are not facts.
+const clientFactWords = new RegExp(memoPattern("clientFact"), "u");
+const factFirst = new RegExp(`^ ${memoPattern("clientFact")}`, "u");
+const factSubject = /^ (?:il|elle|le client|la cliente|ce client|cette cliente|monsieur|madame|mr|mme|howa|hiya|rah|raha|l client|lclient|hada|hadi|(?:(?:buy|rent|sell|inv|int) \d{3,})|هو|هي|الزبون|الكليان)\b/u;
+const notAFact = /\b(?:wach|wech|ach|chno|chnou|quoi|quel|quelle|combien|chhal|ch7al|est ce que|cherche\w*|recherche\w*|yhawes|ydawer|visit\w*|rdv|propose\w*|proposi\w*|envoie|envoi|ecris|rappelle moi|fekarni|affiche|montre|liste|warini|3tini)\b|واش|شنو|شحال/u;
+
+const darijaFactWords = /\b(?:ybghi|tbghi|yfadd?el|tfadd?el|y7eb|t7eb|yerja3|terja3|yskon|tskon|ykhdem|tkhdem|msafer|msafra|howa|hiya|rah|raha|ta3o|ta3ha|dyalo|dyalha|3ando|3andha|yjaweb\w*|tjaweb\w*|yrepondi\w*)\b/u;
+
+export function clientFactIn(question: string): { fact: string; language: "fr" | "ar" | "darija" } | null {
+  if (question.includes("?") || question.length > 200) return null;
+  const text = plainWords(question);
+  // The subject (« il », « howa »…) or, in Darija and Arabic, the fact word itself opens the sentence.
+  if (!clientFactWords.test(text) || notAFact.test(text) || !(factSubject.test(text) || factFirst.test(text))) return null;
+  if (/\b[VL]-?\d{3,7}\b/i.test(question) || followUpNoteRequest(question) || looksLikePipeline(question)) return null;
+  const fact = question.trim().replace(/[.!\s]+$/u, "");
+  return { fact, language: /[\u0600-\u06FF]/.test(question) ? "ar" : darijaWords.test(text) || darijaFactWords.test(text) ? "darija" : "fr" };
+}
+
+/** « il », « ce client », « lih »: the question is about the client already discussed. */
+export const mentionsClient = (question: string) => new RegExp(memoPattern("clientPronoun"), "u").test(plainWords(question));
+/** « ce bien », « hada l bien »: the question is about the property already discussed. */
+export const mentionsProperty = (question: string) => new RegExp(memoPattern("propertyPronoun"), "u").test(plainWords(question));

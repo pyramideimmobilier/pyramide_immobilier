@@ -69,5 +69,6 @@ export async function addFollowUpNote(scope: AssistantScope, request: FollowUpNo
       ...(listing ? [{ label: listing.referenceCode || listing.title || "Bien", detail: listing.title, href: `/dashboard/listings/${listing._id}` }] : []),
     ],
     clientContextId: String(client._id),
+    ...(listing ? { listingContextId: String(listing._id) } : {}),
   };
 }

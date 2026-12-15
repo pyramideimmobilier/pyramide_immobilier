@@ -12,6 +12,7 @@ import { useAssistant, type Reply, type ResultRow } from "./AssistantContext";
 import { AssistantClientResult } from "./AssistantClientResult";
 import { AssistantVisitMessage } from "./AssistantVisitMessage";
 import { AssistantVisitProposal } from "./AssistantVisitProposal";
+import { AssistantFeedback } from "./AssistantFeedback";
 import { ScheduleVisitForm } from "@/components/visits/ScheduleVisitDialog";
 import { fetchVisitClientMessage } from "@/lib/actions/visit.action";
 import type { VisitMessageDraft } from "@/lib/assistant-visit-message";
@@ -138,7 +139,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
           </div>
         )}
         {messages?.map((message, index) => (
-          <div key={index} ref={index === messages.length - 1 && !sendingQuestion ? latestExchange : undefined} className="space-y-2 text-sm last:min-h-full">
+          <div key={index} ref={index === messages.length - 1 && !sendingQuestion ? latestExchange : undefined} className="group space-y-2 text-sm last:min-h-full">
             <p dir="auto" className={userBubble}>{message.question}</p>
             <div className={assistantBubble}>
               {!(message.visitForm && index === messages.length - 1 && !sendingQuestion) && <p dir="auto" className="whitespace-pre-line break-words">{formatLegacyPlurals(message.answer)}</p>}
@@ -175,6 +176,7 @@ export function PyramideAssistant({ embedded = false, conversationId, actions }:
                 </div>
               )}
             </div>
+            <AssistantFeedback key={`${conversationId ?? activeId}|${message.question}|${message.flagged ? 1 : 0}`} question={message.question} answer={message.answer} intent={message.conversationTitle} conversationId={conversationId ?? activeId} initiallyFlagged={Boolean(message.flagged)} />
           </div>
         ))}
         {sendingQuestion ? (

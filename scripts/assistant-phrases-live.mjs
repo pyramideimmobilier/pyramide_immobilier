@@ -122,6 +122,16 @@ const cases = [
   ["fr", ["Ajoute ce client : locataire F2 budget 60 000 Bir El Djir, tél +12025550149, source Facebook", "ajoute dans le suivi de +12025550149 que j ai proposer v-0000005"], says(/^Ajouté au suivi de .+ : bien V-0000005 proposé/)],
   ["fr", ["mes suivis de la semaine"], titled("Relances clients")],
   ["darija", ["zid client yechri F3 f Akid, +12025550150, 3ayat", "zid f suivi bli b3atlo V-0000005"], says(/^Tzad f suivi ta3 .+ : bien V-0000005 proposé/)],
+  // ---- Conversation memory: a fact about the client goes to their notes, « lui / lih » is the client of the conversation
+  ["fr", ["Nouveau client acheteur F3 à Gambetta, +12025550161, il a appelé", "il préfère WhatsApp"], all(says(/^Noté pour .+ : il préfère WhatsApp/), async () => /il préfère WhatsApp/.test((await db.collection("clients").findOne({ phone: "+12025550161" }))?.extraNotes ?? "") || "note absente")],
+  ["fr", ["Nouveau client acheteur F3 à Gambetta, +12025550165, il a appelé", "écris-lui un message pour lui proposer un F3"], titled("Message client")],
+  ["darija", ["zid client yekri F2 f Bir El Djir, +12025550166, 3ayat", "ybghi whatsapp"], says(/^Tsajlet l .+ : ybghi whatsapp/)],
+  ["darija", ["zid client yekri F2 f Bir El Djir, +12025550167, 3ayat", "kteb lih message bach nproposilou F2"], titled("Message client")],
+  // The manager teaches a rule (kept in assistant_feedback, removed at the end of the run) and the thresholds.
+  ["fr", ["Pour le tri des bonnes opportunités, mémorise : une demande pour un F3 avec un budget max à partir de 2 milliards est intéressante, un F4 à partir de 3 milliards est très intéressant"], all(says(/^Compris, je retiens :/), titled("Règles de l’agence"))],
+  ["fr", ["un acheteur qui cherche un F4 avec un budget de 3,5 milliards, c'est une demande intéressante ?"], says(/intéressant/i)],
+  ["darija", ["3qel bli les villas modernes men 10 mlyar mzyanin bzaf"], says(/^Fhamt, n3qel :/)],
+  ["darija", ["chkoun les clients mzyanin"], titled("Demandes intéressantes")],
 ];
 
 const progress = fs.existsSync(progressFile) && from ? JSON.parse(fs.readFileSync(progressFile, "utf8")) : { results: [] };
@@ -138,6 +148,7 @@ async function removeTestClients() {
   }
   return ids;
 }
+const runStart = new Date();
 await removeTestClients();
 let stopped = false;
 let quotaWait;
@@ -183,5 +194,8 @@ for (const language of ["fr", "darija"]) {
   console.log(`${language} : ${rows.filter((row) => row.ok).length}/${rows.length} réussis, ${used.length ? Math.round(used.reduce((sum, row) => sum + row.tokens, 0) / used.length) : 0} tokens en moyenne par question posée au modèle`);
 }
 const ids = await removeTestClients();
+// Rules and notes taught during this run.
+await db.collection("assistant_feedback").deleteMany({ type: "rule", createdAt: { $gte: runStart } });
+await db.collection("assistant_personal_memory").deleteMany({ createdAt: { $gte: runStart } });
 console.log(`${ids.length} client(s) de test supprimé(s).`);
 await mongoose.disconnect();

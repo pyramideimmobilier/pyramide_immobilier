@@ -28,9 +28,11 @@ import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type As
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
 import { addFollowUpNote } from "@/lib/assistant-followup-add";
-import { memoFor } from "@/lib/assistant-memo";
 import { answerMandateExpiry, mandateExpiryQuestion } from "@/lib/mandate-expiry";
-import { clientSearchQuestion, followUpNoteRequest, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
+import { currentInterestingDemands, demandInQuestion, interestingClientsQuestion, interestingDemand, interestingDemandNote, interestingDemandsMemo, memoFor, thresholdChange, type DemandCriteria } from "@/lib/assistant-memo";
+import { aboutAgency, loadThresholds, looksDarija, saveTaughtRule, saveThreshold, taughtRulesFor, teachingIn, teachingRequest } from "@/lib/assistant-teach";
+import { clientLabel, readContextClient, saveClientFact } from "@/lib/assistant-client-facts";
+import { clientFactIn, clientSearchQuestion, followUpNoteRequest, mentionsClient, mentionsProperty, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
 
 const pipelineIntents = ["visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal"];
 
@@ -62,6 +64,8 @@ const agencyPlanSchema = z.object({
   intent: z.enum(datasets),
   personal: z.object({ text: z.string().trim().min(1).max(3000).nullish(), delayMinutes: z.number().positive().max(525600).nullish(), date: z.string().nullish(), time: z.string().nullish() }).nullish(),
   queries: analyticsSchema.nullish(),
+  // « clients intéressants »: only the buyers whose demand meets the manager's thresholds (lib/assistant-memo.ts).
+  interestingOnly: z.boolean().nullish(),
   requestTarget: z.string().trim().min(1).max(120).nullish(),
   archiveEntity: z.enum(["CLIENT", "LISTING"]).nullish(),
   closedSince: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -103,6 +107,8 @@ const agencyPlanSchema = z.object({
 });
 
 type AgencyPlan = z.infer<typeof agencyPlanSchema>;
+/** What the model gets on top of its instructions: memo lines, corrections, and who « il » / « ce bien » are. */
+type PromptExtra = { lines: string; currentClient?: string; currentProperty?: string };
 type Language = "fr" | "en" | "ar" | "darija";
 type Copy = [fr: string, en: string, ar: string, darija: string];
 const timeZone = "Africa/Algiers";
@@ -205,7 +211,7 @@ const compactReportProperties = {
 };
 const compactReportOutput = { name: "crm_request", schema: { type: "object", additionalProperties: false, properties: compactReportProperties, required: Object.keys(compactReportProperties) } };
 
-async function interpretReadReport(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
+async function interpretReadReport(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, pipelineContext?: PipelineContext, lastAssistantAnswer?: string, extra: PromptExtra = { lines: "" }) {
   const report = await askModel(
     `Classify the latest CRM request by its actual capability, not by a word shared with earlier messages. Return one JSON object. intent must be one of ${datasets.join(", ")}, or other. The language field is REQUIRED and MUST match the latest message (English=en, French=fr, Arabic=ar, Algerian Darija/Arabizi=darija), regardless of UI or history language. Use null for absent nullable fields and false for absent boolean fields. Read fields: language (fr/en/ar/darija), own, addedByMe, latest, agent, groupByAgent, client, city, count, contact, status, calendarDay, period, inactivity, unfollowedSince, unfollowedUntil. ` +
     "latest: for the most recent, newest or last added client(s) set latest to the requested number, 1 for a singular request (the last client, le dernier client); otherwise null. addedByMe: true only when the user asks about clients they themselves added, created or entered (I added, j'ai ajouté, zedt); it refers to who created the record, not to the assigned agent. Without such wording (the last client added, le dernier client ajouté) addedByMe is false and own stays false unless they say my/mes. A request for my N last clients (mes 5 derniers clients) uses own true and latest N. " + `Never classify a requested write as a read-only list merely because its capability is not a report. ` +
@@ -219,8 +225,8 @@ async function interpretReadReport(question: string, history: string[], access: 
     "Use followups ONLY for reminder/follow-up records themselves, never for visits or a calendar planning request. Own=true for the signed-in person's reminders or clients, even if that person is a manager. For a named employee use agent and own=false. For all agents use groupByAgent=true and omit agent. " +
     "For a currentPipeline, a contextual follow-up supplying missing details continues its action with continuePipeline true. If pending=false, the old action is already completed; choose the NEW requested stage (approve_negotiation for approval, begin_closing for starting closure, record_deposit for a received deposit, close_deal for final closure). A next stage referring to the same dossier uses continuePipeline true. Never reopen a negotiation merely because the user asks to approve it. An explicit different client/property starts a new action with continuePipeline false. property_match finds properties compatible with a client. visit_proposal prepares a message about a property with photos and WhatsApp/SMS drafts; client_message drafts a general client message. For an explicit property set listingQuery to its reference/title. A property mentioned by ce bien/this property comes from the current dossier, never invent a reference. For a contextual client (elle/lui/her/him/that client), set useClientContext true. Copy explicitly named clients and cities faithfully. Named employees are not clients. Set contact=true when the client’s phone or email is requested. Preserve context from earlier questions only when the latest request refers back to it. " +
     personalInstructions + "period (today,yesterday,tomorrow,week,last_week,month,last_month,year,last_year,all) limits client creation only when explicitly requested, and reminder dates for followups. For inactivity use period all. " +
-    "For clients status may be HOT,WARM,COLD,BUYER,SELLER,RENTER,ARCHIVED. For followups use PENDING,DONE,OVERDUE only if explicitly requested. For visits use SCHEDULED,COMPLETED,CANCELLED. Omit absent filters. Return JSON, no prose." + memoFor(question),
-    { latestQuestion: question, lastAssistantAnswer, earlierQuestions: history, profile: access.role, currentClientKnown: Boolean(clientContextId), currentVisitKnown: Boolean(visit?.visitId), pendingBooking: Boolean(visit?.pending), pendingReschedule: Boolean(visit?.reschedulePending), pendingCancellation: Boolean(visit?.cancelPending), pendingReassignment: Boolean(visit?.reassignPending), currentPipeline: pipelineContext ? { action: pipelineContext.action, pending: pipelineContext.pending !== false, dossierKnown: Boolean(pipelineContext.negotiationId || pipelineContext.clientId) } : null, todayInAlgiers: formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd") }, true, compactReportOutput,
+    "For clients status may be HOT,WARM,COLD,BUYER,SELLER,RENTER,ARCHIVED. For followups use PENDING,DONE,OVERDUE only if explicitly requested. For visits use SCHEDULED,COMPLETED,CANCELLED. Omit absent filters. Return JSON, no prose." + extra.lines,
+    { latestQuestion: question, lastAssistantAnswer, earlierQuestions: history, profile: access.role, currentClientKnown: Boolean(clientContextId), currentClient: extra.currentClient, currentProperty: extra.currentProperty, currentVisitKnown: Boolean(visit?.visitId), pendingBooking: Boolean(visit?.pending), pendingReschedule: Boolean(visit?.reschedulePending), pendingCancellation: Boolean(visit?.cancelPending), pendingReassignment: Boolean(visit?.reassignPending), currentPipeline: pipelineContext ? { action: pipelineContext.action, pending: pipelineContext.pending !== false, dossierKnown: Boolean(pipelineContext.negotiationId || pipelineContext.clientId) } : null, todayInAlgiers: formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd") }, true, compactReportOutput,
   );
   const rawReport = JSON.parse(report);
   if (rawReport.proposal && !(rawReport.proposal.maxPrice > 0)) rawReport.proposal.maxPrice = null;
@@ -235,7 +241,7 @@ async function interpretReadReport(question: string, history: string[], access: 
   return interpreted;
 }
 
-async function interpretQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
+async function interpretQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string, extra: PromptExtra = { lines: "" }) {
   if (draft && canUseAssistantOperations(access.role)) {
     try {
       const raw = await askModel(
@@ -246,7 +252,7 @@ async function interpretQuestion(question: string, history: string[], access: As
         "A new self-contained creation or unrelated question is other. An explicit request to abandon the draft is discard. Never invent details. " +
         "Additional preferences without a dedicated field go into extraNotes as concise bullets in the user's language. Include the complete updated notes when changing them. " +
         "The agency default city is Oran unless the user explicitly states another. Monetary amounts must have a financial meaning. An estimation without a price uses priceLabel À estimer. " +
-        "Use exact existing draft field names and nesting. Respond in the language of the latest message." + memoFor(question),
+        "Use exact existing draft field names and nesting. Respond in the language of the latest message." + extra.lines,
         { latestQuestion: question, earlierQuestions: history.slice(-2), creationDraft: draft },
       );
       const continuation = agencyPlanSchema.pick({ language: true, creation: true }).extend({
@@ -264,7 +270,7 @@ async function interpretQuestion(question: string, history: string[], access: As
   const pipelineLikely = Boolean(pipelineContext) || looksLikePipeline(question);
   if (!creationLikely) {
     try {
-      const report = await interpretReadReport(question, history, access, clientContextId, visit, pipelineContext, lastAssistantAnswer);
+      const report = await interpretReadReport(question, history, access, clientContextId, visit, pipelineContext, lastAssistantAnswer, extra);
       if (report) return report;
     } catch (error) {
       if (error instanceof AssistantUnavailable && (error.reason === "quota" || error.reason === "configuration")) throw error;
@@ -276,7 +282,7 @@ async function interpretQuestion(question: string, history: string[], access: As
       const accessInstructions = isAgencyScope(access) ? "" : `\nThis user has a personal profile. For requests about their own records omit agent, groupByAgent and any agents array. For the shared agency property catalogue use listings with listingScope agency, otherwise own. Apply listingScope also to each analytics query for listings. For other employees, agency-wide client or financial data, or requests to bypass role access, return intent restricted. A request for their own sales is allowed; select rankBy sales without grouping or naming another agent.`;
       const assistantInstructions = canUseAssistantOperations(access.role) ? "\nVisit booking for another agent is allowed for accessible clients. Use confirm_visit, assignVisit and visitAgent as appropriate; never use restricted for this task. Creation intents are also allowed." : "";
       const full = attempt > 0;
-      const raw = await askModel(plannerInstructions + personalInstructions + accessInstructions + assistantInstructions + (full || creationLikely ? creationInstructions : "") + (full || pipelineLikely ? pipelineInstructions : "") + memoFor(question) + correction, { earlierQuestions: history, lastAssistantAnswer, latestQuestion: question, profile: access.role, creationDraft: draft, pipelineContext, currentClientKnown: Boolean(clientContextId),
+      const raw = await askModel(plannerInstructions + personalInstructions + accessInstructions + assistantInstructions + (full || creationLikely ? creationInstructions : "") + (full || pipelineLikely ? pipelineInstructions : "") + extra.lines + correction, { earlierQuestions: history, lastAssistantAnswer, latestQuestion: question, profile: access.role, creationDraft: draft, pipelineContext, currentClientKnown: Boolean(clientContextId), currentClient: extra.currentClient, currentProperty: extra.currentProperty,
         todayInAlgiers: formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd"),
         visitContext: { clientKnown: Boolean(visit?.clientId), propertyKnown: Boolean(visit?.listingId), propertyChoices: visit?.choices, pendingConfirmation: Boolean(visit?.pending), pendingReschedule: Boolean(visit?.reschedulePending), suppliedDate: visit?.date, suppliedTime: visit?.time },
       });
@@ -382,7 +388,7 @@ const plainOf = (value: string) => value.toLocaleLowerCase().normalize("NFD").re
 const startsNewRecord = (question: string) =>
   /\b(?:nouveau|nouvelle|new|ajoute[rz]?|cr[ée]e[rz]?|enregistre[rz]?|add|create)\b[^.?!]{0,30}\b(?:client|bien|r[ée]sidence|property|listing)/iu.test(question);
 
-export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string) {
+export async function answerAgencyQuestion(question: string, history: string[], access: AssistantScope, clientContextId?: string, visit?: VisitContext, draft?: CreationDraft, pipelineContext?: PipelineContext, lastAssistantAnswer?: string, listingContextId?: string) {
   // "Oui" to "Voulez-vous que je prépare le bon de visite ?" after a visit was booked: give the link again.
   if (visit?.visitId && visit.clientId && visit.listingId && lastAssistantAnswer?.includes("bon de visite")
     && /^\s*(oui|ok|okay|yes|wah|ouais|d['’]accord|vas[- ]y|prepare[- ]le|prépare[- ]le|oui,? .*)\s*[.!]*\s*$/i.test(question)) {
@@ -423,9 +429,33 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
     return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
+  // « Je veux que tu saches que… », « retiens que… », « 3qel bli… », or the answer to « que souhaitez-vous mémoriser ? »:
+  // an agency rule from the manager (kept and used in later prompts), a personal note otherwise. Never asked twice.
+  // « Les villas c'est intéressant à partir de 6 milliards », « villa mzyana men 6 mlyar »: the manager changes a threshold.
+  await loadThresholds();
+  // An agent writing « retiens que… » gets the teaching answer below; without it, the threshold refusal after it.
+  const threshold = draft ? null : thresholdChange(question);
+  if (threshold && isAgencyScope(access)) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
+    return { ...await saveThreshold(access, threshold, language), conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
+  }
+  const taught = draft ? null : teachingRequest(question, history, lastAssistantAnswer);
+  if (taught) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
+    if (taught.agency && (isAgencyScope(access) || taught.explicit)) return { ...await saveTaughtRule(access, taught.text, language), conversationTitle: "Règles de l’agence", interpretation: "ai" as const };
+    return { ...await personalMemory(access, "remember_note", taught.text, question, lastAssistantAnswer, language, history.slice(-1)), conversationTitle: "Notes personnelles", interpretation: "ai" as const };
+  }
+  if (threshold) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
+    return { ...await saveThreshold(access, threshold, language), conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
+  }
   // « Ajoute dans le suivi de X que j'ai proposé V-0000584 », « zid f suivi… »: a new suivi entry, never the relances list.
   const followUpNote = followUpNoteRequest(question);
-  if (followUpNote) return { ...await addFollowUpNote(access, followUpNote, clientContextId ?? visit?.clientId, visit?.listingId), conversationTitle: titleForAssistantIntent("followups"), interpretation: "ai" as const };
+  if (followUpNote) return { ...await addFollowUpNote(access, followUpNote, clientContextId ?? visit?.clientId, visit?.listingId ?? listingContextId), conversationTitle: titleForAssistantIntent("followups"), interpretation: "ai" as const };
+  // « il préfère WhatsApp », « yerja3 f janvier » about the client of the conversation: written on the client's notes.
+  const fact = draft || looksLikeCreation(question, Boolean(explicitPhoneIn(question))) ? null : clientFactIn(question);
+  const factClient = fact ? await readContextClient(access, explicitPhoneIn(question) ?? question.match(/\b(?:BUY|RENT|SELL|INV|INT)-\d{3,}\b/i)?.[0], clientContextId ?? visit?.clientId) : null;
+  if (fact && factClient) return { ...await saveClientFact(factClient, fact.fact, fact.language), conversationTitle: "Notes client", interpretation: "ai" as const };
   // « Combien de biens validés / publiés / en attente… » (French or Darija): the fixed word table decides, without the model.
   const stat = draft ? null : listingStatQuestion(question);
   if (stat && stat.state !== "deals") return { ...await countListingsByState(access, stat.state, stat.period), conversationTitle: titleForAssistantIntent("listings"), interpretation: "ai" as const };
@@ -441,17 +471,48 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const plan = agencyPlanSchema.parse({ intent: "clients", count: true, language, period: newClients.period });
     return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("clients") };
   }
+  // « Un acheteur F4 à 3,5 milliards, c'est intéressant ? »: answered from the manager's thresholds, no model.
+  const asked = draft ? null : demandInQuestion(question);
+  if (asked) {
+    const rule = interestingDemand(asked);
+    const darija = looksDarija(question);
+    const answer = rule
+      ? (darija ? `Ih, demande ${rule.level} (${rule.label}).` : `Oui, c'est une demande ${rule.level} (${rule.label}).`)
+      : (darija ? "La, ma wsaltch l seuil ta3 les demandes intéressantes." : "Non, elle n'atteint pas les seuils des demandes intéressantes.")
+        + `\n${currentInterestingDemands().map((item) => `• ${item.label} : ${item.level}`).join("\n")}`;
+    return { answer, conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
+  }
+  // « Clients intéressants », « les bonnes opportunités », « chkoun l clients mzyanin »: the manager's thresholds, no model.
+  if (!draft && interestingClientsQuestion(question)) {
+    const plan = agencyPlanSchema.parse({ intent: "clients", language: looksDarija(question) ? "darija" : language, interestingOnly: true });
+    return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: "Demandes intéressantes" };
+  }
   const searched = draft ? null : clientSearchQuestion(question, Boolean(clientContextId));
   if (searched !== null) {
     const plan = agencyPlanSchema.parse({ intent: "property_match", language, ...(searched ? { client: searched } : { useClientContext: true }) });
     return { ...await executeAgencyQuestion(plan, question, history, access, clientContextId, visit, draft, pipelineContext), conversationTitle: titleForAssistantIntent("property_match") };
   }
-  const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer);
+  // « il », « ce client », « ce bien », « lih »: the model is told who and which property, by name and reference.
+  const contextClientId = clientContextId ?? visit?.clientId;
+  const contextListingId = visit?.listingId ?? listingContextId;
+  const [named, property, taughtRules] = await Promise.all([
+    contextClientId && mentionsClient(question) ? readContextClient(access, undefined, contextClientId) : null,
+    contextListingId && /^[a-f0-9]{24}$/i.test(contextListingId) && mentionsProperty(question) ? Listing.findById(contextListingId).select("referenceCode title").lean<{ referenceCode?: string; title?: string }>() : null,
+    taughtRulesFor(question),
+  ]);
+  const extra: PromptExtra = {
+    lines: memoFor(question) + interestingDemandsMemo(question) + taughtRules + (named || property ? "\nPronouns (il, elle, lui, ce client, howa, lih / ce bien, had l bien) in the latest question mean currentClient / currentProperty." : ""),
+    ...(named ? { currentClient: [clientLabel(named), named.referenceCode].filter(Boolean).join(" · ") } : {}),
+    ...(property ? { currentProperty: property.referenceCode || property.title } : {}),
+  };
+  const plan = await interpretQuestion(question, history, access, clientContextId, visit, draft, pipelineContext, lastAssistantAnswer, extra);
 
   const explicitClientPhone = explicitPhoneIn(question);
   if (explicitClientPhone && ["clients", "hot", "unfollowed", "property_match", "visit_proposal", "client_message", "confirm_visit"].includes(plan.intent)) plan.client = explicitClientPhone;
   if (plan.intent === "direct_message") return { ...await draftDirectMessage(access, question, plan.language), conversationTitle: "Message personnel", interpretation: "ai" };
-  if (plan.intent === "remember_note" || plan.intent === "recall_notes") return { ...await personalMemory(access, plan.intent, plan.personal?.text, question, lastAssistantAnswer, plan.language), conversationTitle: "Notes personnelles", interpretation: "ai" };
+  // « Mémorise : une demande F3 dès 2 milliards est intéressante » from the manager: an agency rule, not a private note.
+  if (plan.intent === "remember_note" && isAgencyScope(access) && aboutAgency(question)) return { ...await saveTaughtRule(access, teachingIn(question)?.rule || question, plan.language), conversationTitle: "Règles de l’agence", interpretation: "ai" };
+  if (plan.intent === "remember_note" || plan.intent === "recall_notes") return { ...await personalMemory(access, plan.intent, plan.personal?.text, question, lastAssistantAnswer, plan.language, history.slice(-1)), conversationTitle: "Notes personnelles", interpretation: "ai" };
   if (plan.intent === "personal_reminder") {
     const data = plan.personal;
     const now = new Date();
@@ -989,7 +1050,8 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     inactivityPeriod = window.start ? " · " + formatInTimeZone(window.start, timeZone, "dd/MM/yyyy") +
       " → " + formatInTimeZone(new Date(window.end.getTime() - 1), timeZone, "dd/MM/yyyy") : "";
   }
-  const label = plan.intent === "hot" ? say("Clients chauds", "Hot clients", "الزبائن المهتمين", "Clients chauds")
+  const label = plan.interestingOnly ? say("Demandes intéressantes", "Interesting demands", "طلبات مهمة", "Demandes intéressantes")
+    : plan.intent === "hot" ? say("Clients chauds", "Hot clients", "الزبائن المهتمين", "Clients chauds")
     : plan.intent === "unfollowed" ? say("Clients sans suivi", "Clients without follow-up", "الزبائن بلا متابعة", "Clients bla suivi") + inactivityPeriod
     : clientLabel;
   const shownLabel = unassignedOnly ? label + " · " + say("Non attribués", "Unassigned", "بلا موظف", "Bla agent") : label;
@@ -1035,6 +1097,20 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
       }),
     };
   }
+  // The manager's thresholds: « Demande très intéressante (F4 dès 3 milliards) » next to each buyer who meets one.
+  const demandNotes = new Map<string, string>();
+  if (!plan.count && clients.length) {
+    const criteria = await Client.find({ _id: { $in: clients.map((client) => client._id) } })
+      .select("type budgetMax budgetMin priceCurrency wantedPropertyType rooms roomsMax extraNotes preferredLocation").lean<(DemandCriteria & { _id: unknown })[]>();
+    for (const client of criteria) {
+      const note = interestingDemandNote(client);
+      if (note) demandNotes.set(String(client._id), note);
+    }
+  }
+  if (plan.interestingOnly) {
+    const kept = clients.filter((client) => demandNotes.has(String(client._id)));
+    clients.splice(0, clients.length, ...kept);
+  }
   // Resolve a named client from the authorized result set if the model omitted its name.
   const normalizedQuestion = normalize(question);
   const named = !plan.client && !latest && !plan.groupByAgent && plan.intent === "clients" && !plan.count
@@ -1046,7 +1122,7 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
     : [];
   const rowFor = (client: ClientRow) => ({
     label: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode || clientLabel,
-    detail: [[client.firstName, client.lastName].some(Boolean) ? client.referenceCode : undefined, knownOwner(client.assignedAgent), client.city, client.clientTemperature, client.type,
+    detail: [[client.firstName, client.lastName].some(Boolean) ? client.referenceCode : undefined, demandNotes.get(String(client._id)), knownOwner(client.assignedAgent), client.city, client.clientTemperature, client.type,
       client.wantedPropertyType, typeof client.budgetMax === "number" ? `${client.budgetMax} ${client.priceCurrency || "DZD"}` : undefined,
       client.lastContactedAt ? say("Dernier contact", "Last contact", "آخر تواصل", "Dernier contact") + " : " + stamp(client.lastContactedAt) : undefined,
       client.phone, client.email,
@@ -1080,7 +1156,8 @@ async function answerAgencyPlan(plan: AgencyPlan, access: AssistantScope, questi
         `${say("Budget minimum et maximum", "Minimum and maximum budget", "الحد الأدنى والأقصى للميزانية", "Budget minimum w maximum")}: ${budget.join(" · ")}`,
         `${say("Surface souhaitée", "Desired size", "المساحة المطلوبة", "Surface recherchée")}: ${client.wantedAreaMin ? `${client.wantedAreaMin} m² minimum` : client.wantedArea ? `${client.wantedArea} m²` : missing}`,
         `${say("Nombre de pièces souhaité", "Desired rooms", "عدد الغرف المطلوبة", "Nombre de pièces")}: ${client.rooms ?? missing}`,
-      ].join("\n"),
+        demandNotes.get(String(client._id)) ?? "",
+      ].filter(Boolean).join("\n"),
       records: [rowFor(client)],
       clientContextId: String(client._id),
     };

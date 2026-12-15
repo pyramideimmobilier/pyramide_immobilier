@@ -202,6 +202,40 @@ const memoLines = [
   ["darija", "من الفيسبوك", null],
 ];
 
+// [language, phrase, fact written on the client's notes (the phrase itself) or null]
+const clientFacts = [
+  ["fr", "il préfère WhatsApp", "il préfère WhatsApp"],
+  ["fr", "il a un budget de 15 millions", "il a un budget de 15 millions"],
+  ["fr", "il revient en janvier.", "il revient en janvier"],
+  ["fr", "elle ne répond pas le matin", "elle ne répond pas le matin"],
+  ["fr", "le client préfère les appels le soir", "le client préfère les appels le soir"],
+  ["darija", "ybghi whatsapp", "ybghi whatsapp"],
+  ["darija", "budget ta3o 15 mlyoun", "budget ta3o 15 mlyoun"],
+  ["darija", "rah yerja3 f janvier", "rah yerja3 f janvier"],
+  ["darija", "howa msafer, yerja3 f mars", "howa msafer, yerja3 f mars"],
+  ["darija", "يفضل الواتساب", "يفضل الواتساب"],
+  // Questions, requests, criteria and visit feedback are not facts
+  ["fr", "il cherche quoi ?", null],
+  ["fr", "il préfère V-0000005", null],
+  ["fr", "le client a aimé le bien, relance dans 2 jours", null],
+  ["fr", "il veut visiter demain", null],
+  ["fr", "combien de clients préfèrent whatsapp", null],
+  ["fr", "ajoute dans le suivi que j ai proposer v-0000005", null],
+  ["darija", "wach ybghi whatsapp", null],
+  ["darija", "3tini les clients li ybghiw F3", null],
+];
+// [language, phrase, about the client of the conversation, about the property of the conversation]
+const pronouns = [
+  ["fr", "envoie-lui un message", true, false],
+  ["fr", "propose-lui ce bien", true, true],
+  ["fr", "organise une visite de cet appartement avec ce client", true, true],
+  ["fr", "combien de biens validés ce mois", false, false],
+  ["darija", "ab3atlou message", false, false],
+  ["darija", "dir lih visite l had l bien", true, true],
+  ["darija", "howa wach yhawes", true, false],
+  ["darija", "هاد العقار مازال متوفر", false, true],
+];
+
 const results = { fr: [0, 0], darija: [0, 0] };
 let failures = [];
 const check = (language, label, got, want) => {
@@ -248,6 +282,12 @@ test("agency memo: only the lines the question needs", () => {
   }
   // A few dozen tokens at most: never the whole memo.
   for (const [, phrase] of [...memoLines, ...followUpNotes, ...stats]) assert.ok(memo.memoFor(phrase).length < 600, phrase);
+});
+test("a fact about the client of the conversation", () => {
+  for (const [language, phrase, want] of clientFacts) check(language, phrase, words.clientFactIn(phrase)?.fact ?? null, want);
+});
+test("« il », « ce bien », « lih »: the client and property of the conversation", () => {
+  for (const [language, phrase, client, property] of pronouns) check(language, phrase, [words.mentionsClient(phrase), words.mentionsProperty(phrase)], [client, property]);
 });
 test("phone found in the message", () => {
   for (const [language, phrase, want] of phones) check(language, phrase, phone.explicitPhoneIn(phrase), want);

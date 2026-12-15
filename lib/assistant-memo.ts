@@ -35,6 +35,11 @@ export const memoVocabulary = {
   tomorrow: { words: [], local: ["ghodwa", "ghedwa", "غدوة"], meaning: "demain" },
   thisMonth: { words: [], local: ["had chhar", "had chher", "هاد الشهر"], meaning: "ce mois-ci" },
   thisWeek: { words: [], local: ["had simana", "هاد السيمانة"], meaning: "cette semaine" },
+  // A fact about the client of the conversation: « il préfère WhatsApp », « budget ta3o 15 mlyoun », « yerja3 f janvier ».
+  clientFact: { words: ["prefere", "préfère", "préfèrent", "revient", "reviendra", "rentre", "rentrera", "voyage", "travaille", "habite", "a un budget", "son budget", "sa budget", "ne veut pas", "ne veut plus", "veut payer", "paie", "paye", "est dispo", "est disponible", "sera dispo", "sera disponible", "est joignable", "ne repond pas", "ne répond pas", "repond", "répond", "est presse", "est pressé", "n est pas presse", "n est pas pressé", "attend", "est absent", "sera absent", "est a l etranger", "est à l étranger", "est marie", "est marié", "a deja", "a déjà"], local: ["ybghi", "tbghi", "yfadel", "yfaddel", "tfadel", "tfaddel", "y7eb", "t7eb", "ma ybghich", "ma tbghich", "budget ta3o", "budget ta3ha", "budget dyalo", "budget dyalha", "3ando budget", "3andha budget", "yerja3", "terja3", "rah yerja3", "raha terja3", "yskon", "tskon", "ykhdem", "tkhdem", "msafer", "msafra", "ma yjawebch", "ma tjawebch", "ma yrepondich", "يفضل", "تفضل", "يحب", "يرجع", "ترجع", "ميزانيته", "ميزانيتها", "مسافر"], meaning: "fait sur le client (préférence, budget, disponibilité) : à noter sur sa fiche" },
+  // The client or the property already discussed: « il », « ce client », « lih », « ce bien », « hada l bien ».
+  clientPronoun: { words: ["il", "elle", "lui", "ce client", "cette cliente", "le client", "la cliente", "ce monsieur", "cette dame"], local: ["howa", "hiya", "lih", "liha", "3ando", "3andha", "hada l client", "had l client", "هو", "هي", "ليه", "عندو"], meaning: "le client de la conversation" },
+  propertyPronoun: { words: ["ce bien", "cet appartement", "cet appart", "ce logement", "cette maison", "cette villa", "ce local", "ce terrain", "le bien"], local: ["hada l bien", "had l bien", "hadak l bien", "had la maison", "had l appart", "هاد العقار", "هذا العقار", "هاد الدار"], meaning: "le bien de la conversation" },
 } satisfies Record<string, MemoWord>;
 
 /** Oran neighbourhoods as they are typed. The agency's default city is Oran. */
@@ -102,4 +107,140 @@ export function memoFor(question: string, limit = 6) {
   // The example only when the question needs few other lines.
   if (example && lines.length < 4) lines.push(`Ex. « ${example.question} » → ${example.expected}`);
   return lines.length ? `\nAgency memo (Oran, Algeria):\n- ${lines.join("\n- ")}` : "";
+}
+
+// ─── Demandes intéressantes (règles du gérant, 15/12/2026) ───────────────────────────────────────────
+// 1 milliard = 10 000 000 DA. A buyer whose maximum budget (or minimum when only that is known) reaches the
+// threshold of his kind of demand is an interesting opportunity. The most demanding rule that matches wins.
+
+export type DemandLevel = "intéressante" | "très intéressante";
+export type InterestingDemand = {
+  /** Stable key, used to keep the manager's changed threshold. */
+  id: string;
+  /** « villa moderne », « appartement F4 »: the label is this plus « dès N milliards ». */
+  name: string;
+  label: string; level: DemandLevel; minBudget: number;
+  /** Wanted property types, as in the client file (wantedPropertyType); empty = any type. */
+  types: string[];
+  /** Exact number of rooms asked (F3 = 3), when the rule is about one typology. */
+  rooms?: number;
+  /** Words that must be in the client's notes, wanted type or preferred location (memoPlain form). */
+  words?: string[];
+};
+
+const milliards = (value: number) => value * 10_000_000;
+/** 25 000 000 DA → « 2,5 ». */
+export const inMilliards = (budget: number) => String(Math.round(budget / 1_000_000) / 10).replace(".", ",");
+const rule = (item: Omit<InterestingDemand, "label">): InterestingDemand => ({ ...item, label: `${item.name} dès ${inMilliards(item.minBudget)} milliards` });
+
+/** The manager's thresholds as given on 15/12/2026. He can change one by talking to the assistant (lib/assistant-teach.ts). */
+export const defaultInterestingDemands: InterestingDemand[] = [
+  rule({ id: "villa-moderne", name: "villa moderne", level: "très intéressante", minBudget: milliards(10), types: ["villa"], words: ["moderne", "neuve", "contemporaine"] }),
+  rule({ id: "vieille-batisse", name: "vieille bâtisse", level: "très intéressante", minBudget: milliards(5), types: ["villa", "maison", "autre", ""], words: ["vieille batisse", "vieilles batisses", "batisse", "ancienne", "a renover", "a demolir", "carcasse", "dar 9dima", "dar qdima"] }),
+  rule({ id: "vue-mer", name: "appartement vue sur mer directe, 1re ligne,", level: "très intéressante", minBudget: milliards(5), types: ["appartement"], words: ["vue sur mer", "vue mer", "front de mer", "premiere ligne", "1ere ligne", "1re ligne", "pieds dans l eau"] }),
+  rule({ id: "local", name: "local commercial", level: "très intéressante", minBudget: milliards(5), types: ["local commercial", "commercial", "local"] }),
+  rule({ id: "villa", name: "villa", level: "très intéressante", minBudget: milliards(5), types: ["villa"] }),
+  rule({ id: "f4", name: "appartement F4", level: "très intéressante", minBudget: milliards(3), types: ["appartement"], rooms: 4 }),
+  rule({ id: "f3", name: "appartement F3", level: "intéressante", minBudget: milliards(2), types: ["appartement"], rooms: 3 }),
+];
+
+let thresholdOverrides: Record<string, number> = {};
+/** The thresholds the manager changed (id → budget in DA), loaded from the database by lib/assistant-teach.ts. */
+export function setThresholdOverrides(overrides: Record<string, number>) { thresholdOverrides = overrides; }
+/** The thresholds in use: the manager's changes over the defaults. */
+export function currentInterestingDemands(): InterestingDemand[] {
+  return defaultInterestingDemands.map((item) => thresholdOverrides[item.id] ? rule({ ...item, minBudget: thresholdOverrides[item.id] }) : item);
+}
+
+/**
+ * « les villas c'est intéressant à partir de 6 milliards », « retiens que F3 intéressant dès 2,5 milliards »,
+ * « villa mzyana men 6 mlyar »: which threshold the manager changes and its new budget, or null.
+ * A question (« un F4 à 3,5 milliards, c'est intéressant ? ») is not a change.
+ */
+export function thresholdChange(question: string): { id: string; budget: number } | null {
+  if (/\?\s*$/.test(question)) return null;
+  const raw = question.replace(/(\d),(\d)/g, "$1.$2").replace(/\s+/g, " ");
+  const text = memoPlain(raw);
+  if (!/ (?:interessant\w*|mzyan\w*|mlee7\w*|mli7\w*|opportunite\w*|seuil\w*) /u.test(text)) return null;
+  if (!/ (?:a partir d|des |men |mn |min |plus de |au dessus|superieur|depasse|seuil)/u.test(text)) return null;
+  if (/ (?:un acheteur|une acheteuse|un client|une cliente|ce client|cherche|ajoute|zid) /u.test(text)) return null;
+  // One threshold per message: a long message with several amounts is a set of rules to remember (lib/assistant-teach.ts).
+  const amounts = [...raw.matchAll(/(\d+(?:\.\d+)?)\s*(?:milliards?|mlyar|milyar|melyar|مليار)/gi)];
+  if (amounts.length !== 1 || text.trim().split(" ").length > 20) return null;
+  const amount = amounts[0];
+  const budget = Math.round(Number(amount[1]) * 10_000_000);
+  if (!(budget > 0)) return null;
+  const id = / villas? /u.test(text) && / (?:moderne|modernes|neuve|neuves|contemporaine\w*) /u.test(text) ? "villa-moderne"
+    : / (?:batisse\w*|ancienne\w*|dar 9dima|dar qdima) /u.test(text) ? "vieille-batisse"
+    : / (?:vue sur mer|vue mer|front de mer|1ere ligne|1re ligne|premiere ligne) /u.test(text) ? "vue-mer"
+    : / (?:locals?|locaux) /u.test(text) ? "local"
+    : / villas? /u.test(text) ? "villa"
+    : / f ?4 /u.test(text) ? "f4"
+    : / f ?3 /u.test(text) ? "f3" : undefined;
+  // The same value as today is not a change.
+  return id && currentInterestingDemands().find((item) => item.id === id)?.minBudget !== budget ? { id, budget } : null;
+}
+
+export type DemandCriteria = {
+  type?: string; budgetMax?: number; budgetMin?: number; priceCurrency?: string;
+  wantedPropertyType?: string; rooms?: number; roomsMax?: number; extraNotes?: string; preferredLocation?: string;
+};
+
+/** The interesting-demand rule a buyer meets, or null (sellers, renters, foreign currency and missing budgets never do). */
+export function interestingDemand(client: DemandCriteria): InterestingDemand | null {
+  if (client.type && !["BUYER", "INVESTOR"].includes(client.type)) return null;
+  if (client.priceCurrency && client.priceCurrency !== "DZD") return null;
+  const budget = client.budgetMax ?? client.budgetMin;
+  if (typeof budget !== "number" || !(budget > 0)) return null;
+  const type = memoPlain(client.wantedPropertyType ?? "").trim();
+  const text = memoPlain([client.wantedPropertyType, client.extraNotes, client.preferredLocation].filter(Boolean).join(" "));
+  // F3 ou F4 (rooms 3, roomsMax 4) is both an F3 and an F4 demand.
+  const roomsAsked = (rooms: number) => client.rooms !== undefined && (client.roomsMax !== undefined ? client.rooms <= rooms && rooms <= client.roomsMax : client.rooms === rooms);
+  return currentInterestingDemands().find((rule) =>
+    budget >= rule.minBudget
+    && (!rule.types.length || rule.types.includes(type) || (type === "" && rule.types.includes("")))
+    && (rule.rooms === undefined || roomsAsked(rule.rooms))
+    && (!rule.words || rule.words.some((word) => has(text, word)))) ?? null;
+}
+
+/** « Demande très intéressante (F4 dès 3 milliards) », or "" for an ordinary demand. */
+export function interestingDemandNote(client: DemandCriteria) {
+  const rule = interestingDemand(client);
+  return rule ? `Demande ${rule.level} (${rule.label})` : "";
+}
+
+/** One prompt line on the thresholds, only when the question is about interesting demands or opportunities. */
+export function interestingDemandsMemo(question: string) {
+  const text = memoPlain(question);
+  if (!/ (?:interessant\w*|opportunit\w*|bonnes? affaires?|serieux|chauds?|mzyan\w*|mlee7\w*) /u.test(text)) return "";
+  return `\nDemandes intéressantes de l'agence (acheteurs, budget max) : ${currentInterestingDemands().map((rule) => `${rule.label} = ${rule.level}`).join(" ; ")}.`;
+}
+
+/** « clients intéressants », « demandes intéressantes », « les bonnes opportunités », « clients mzyanin »: the list by thresholds. */
+export function interestingClientsQuestion(question: string) {
+  const text = memoPlain(question);
+  if (/ (?:ajoute|ajouter|cree|creer|zid|retiens|sache|saches|apprends|memorise|3qel|khass\w*) /u.test(text)) return false;
+  return / (?:clients?|demandes?|acheteurs?|dossiers?|opportunites?) /u.test(text)
+    && / (?:interessant\w*|opportunites?|bonnes? affaires?|mzyan\w*|mlee7\w*|mli7\w*) /u.test(text)
+    && text.trim().split(" ").length <= 14;
+}
+
+/**
+ * « Un acheteur F4 avec 3,5 milliards, c'est une demande intéressante ? »: the criteria written in the question,
+ * or null when it is not such a question (no « intéressant », no budget in milliards or DA).
+ */
+export function demandInQuestion(question: string): DemandCriteria | null {
+  const text = memoPlain(question.replace(/(\d),(\d)/g, "$1.$2"));
+  if (!/ (?:interessant\w*|mzyan\w*|mlee7\w*|mli7\w*|opportunite) /u.test(text)) return null;
+  if (/ (?:retiens|sache|saches|apprends|memorise|3qel|khass\w*) /u.test(text)) return null;
+  const raw = question.replace(/(\d),(\d)/g, "$1.$2").replace(/\s+/g, " ");
+  const milliard = raw.match(/(\d+(?:\.\d+)?)\s*(?:milliards?|mlyar|melyar|مليار)/i);
+  const da = raw.match(/(\d[\d\s]{5,})\s*(?:da|dzd|dinars?)\b/i);
+  const budget = milliard ? Number(milliard[1]) * 10_000_000 : da ? Number(da[1].replace(/\s/g, "")) : undefined;
+  if (!budget) return null;
+  const rooms = text.match(/ [ft] ?(\d) /u);
+  const type = / villas? /u.test(text) ? "Villa" : / (?:locals?|locaux) /u.test(text) ? "Local Commercial"
+    : / (?:maisons?|batisses?) /u.test(text) ? "Maison" : / terrains? /u.test(text) ? "Terrain"
+    : rooms || / (?:appartements?|apparts?) /u.test(text) ? "Appartement" : undefined;
+  return { type: "BUYER", budgetMax: budget, wantedPropertyType: type, rooms: rooms ? Number(rooms[1]) : undefined, extraNotes: question };
 }
