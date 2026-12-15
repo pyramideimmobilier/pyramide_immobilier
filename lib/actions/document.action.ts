@@ -12,6 +12,7 @@ import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-template
 import { amountInWords } from "../documents/amount-words";
 import { Types } from "mongoose";
 import { Client, DocumentCounter, GeneratedDocument, Listing, Visit } from "@/models";
+import { isMandate, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
 import { canSeeDocumentRegister } from "@/constants/values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
@@ -464,6 +465,8 @@ export interface GeneratedDocumentRow {
   listingLabel?: string;
   createdByName?: string;
   createdAt: string;
+  /** Mandates only: « Expire le 12-03-2027 », and how close it is (the newest mandate of a property renews the older). */
+  mandateEnd?: { label: string; state: MandateState | "renewed" };
 }
 
 /**
@@ -479,10 +482,21 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
     const rows = await GeneratedDocument.find({
       ...(filters.templateId ? { templateId: filters.templateId } : {}),
       ...(search ? { $or: ["number", "values.MANDATE_NUMBER", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
-    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date; values?: Record<string, string> }>>();
+    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; listing?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date; values?: Record<string, string> }>>();
+    // Newest first: the first mandate met for a property (or client) is the one running, the older ones were renewed.
+    const running = new Set<string>();
+    const mandateEnd = (row: (typeof rows)[number]): GeneratedDocumentRow["mandateEnd"] => {
+      if (!isMandate(row.templateId)) return undefined;
+      const key = mandateRenewalKey(row);
+      if (running.has(key)) return { label: "Renouvelé", state: "renewed" };
+      running.add(key);
+      const term = mandateTerm(row);
+      return { label: mandateEndLabel(term), state: term.state };
+    };
     return {
       success: true,
       data: rows.map((row) => ({
+        mandateEnd: mandateEnd(row),
         // A bon de visite has no number of its own: show the number of the mandate it refers to.
         id: String(row._id), number: row.number ?? row.values?.MANDATE_NUMBER, templateId: row.templateId, templateName: row.templateName,
         clientId: row.client ? String(row.client) : undefined, clientName: row.clientName,

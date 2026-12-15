@@ -1,0 +1,32 @@
+import { FileSignature } from "lucide-react";
+import dbConnect from "@/lib/mongoose";
+import { GeneratedDocument } from "@/models";
+import { cn } from "@/lib/utils";
+import { MANDATE_TEMPLATE_IDS, mandateEndLabel, mandateTerm } from "@/lib/mandates";
+
+/** « Mandat de vente N° 0014/2026 · Expire le 12-03-2027 » under the property's buttons; orange in its last 7 days. */
+export async function ListingMandateEnd({ listingId }: { listingId: string }) {
+  await dbConnect();
+  const rows = await GeneratedDocument.find({ templateId: { $in: MANDATE_TEMPLATE_IDS }, $or: [{ listing: listingId }, { listings: listingId }] })
+    .select("number templateId templateName values createdAt").sort({ createdAt: -1 }).limit(20)
+    .lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; values?: Record<string, string>; createdAt: Date }>>();
+  // The newest mandate of each kind is the one running.
+  const latest = rows.filter((row, index) => rows.findIndex((other) => other.templateId === row.templateId) === index);
+  if (!latest.length) return null;
+  return (
+    <div className="mt-3 flex flex-wrap justify-end gap-2">
+      {latest.map((row) => {
+        const term = mandateTerm(row);
+        const close = term.state === "soon" || term.state === "today";
+        return (
+          <span key={String(row._id)} className={cn("inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs text-muted-foreground",
+            close && "border-orange-300 bg-orange-50 font-medium text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300",
+            term.state === "expired" && "border-red-200 text-red-700/80 dark:border-red-900 dark:text-red-400/80")}>
+            <FileSignature className="size-3.5" aria-hidden />
+            {row.templateName}{row.number ? ` N° ${row.number}` : ""} · {mandateEndLabel(term)}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
