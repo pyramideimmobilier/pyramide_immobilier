@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ThumbsDown } from "lucide-react";
+import { ArrowUp, ThumbsDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -39,10 +39,12 @@ export function AssistantFeedback({ question, answer, intent, conversationId }: 
     );
   }
   return (
-    <form onSubmit={submit} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} className="mt-1 flex max-w-md gap-1.5">
+    <form onSubmit={submit} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} className="mt-1 flex w-full max-w-md gap-1.5">
       <Input autoFocus dir="auto" aria-label="Quelle était la bonne réponse ?" placeholder="Quelle était la bonne réponse ?" maxLength={1000}
         value={correction} onChange={(event) => setCorrection(event.target.value)} className="h-8 min-w-0 flex-1 text-base sm:text-xs" />
-      <Button type="submit" size="sm" variant="secondary" className="h-8 shrink-0 px-2.5 text-xs" disabled={!correction.trim() || state === "sending"}>Envoyer</Button>
+      <Button type="submit" size="sm" variant="secondary" aria-label="Envoyer" className="h-8 shrink-0 px-2.5 text-xs" disabled={!correction.trim() || state === "sending"}>
+        <ArrowUp className="size-3.5 sm:hidden" aria-hidden /><span className="hidden sm:inline">Envoyer</span>
+      </Button>
       {state === "error" && <span role="alert" className="self-center text-xs text-destructive">Échec, réessayez.</span>}
     </form>
   );
