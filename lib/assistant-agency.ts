@@ -27,7 +27,8 @@ import { Client, DailyReport, FollowUp, Listing, Negotiation, Task, User, Visit 
 import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
-import { clientSearchQuestion, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
+import { addFollowUpNote } from "@/lib/assistant-followup-add";
+import { clientSearchQuestion, followUpNoteRequest, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
 
 const pipelineIntents = ["visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal"];
 
@@ -415,6 +416,9 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : "fr";
     return { ...await createFromAssistant(access, draft.intent, {}, draft, language, question), conversationTitle: titleForAssistantIntent(draft.intent), interpretation: "ai" };
   }
+  // « Ajoute dans le suivi de X que j'ai proposé V-0000584 », « zid f suivi… »: a new suivi entry, never the relances list.
+  const followUpNote = followUpNoteRequest(question);
+  if (followUpNote) return { ...await addFollowUpNote(access, followUpNote, clientContextId ?? visit?.clientId, visit?.listingId), conversationTitle: titleForAssistantIntent("followups"), interpretation: "ai" as const };
   // « Combien de biens validés / publiés / en attente… » (French or Darija): the fixed word table decides, without the model.
   const stat = draft ? null : listingStatQuestion(question);
   if (stat && stat.state !== "deals") return { ...await countListingsByState(access, stat.state, stat.period), conversationTitle: titleForAssistantIntent("listings"), interpretation: "ai" as const };
