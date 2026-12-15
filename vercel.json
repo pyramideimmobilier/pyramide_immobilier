@@ -13,6 +13,10 @@
       "schedule": "15 9 * * *"
     },
     {
+      "path": "/api/cron/mandate-expiry",
+      "schedule": "30 8 * * *"
+    },
+    {
       "path": "/api/cron/sync-calendar",
       "schedule": "0 7 * * *"
     }

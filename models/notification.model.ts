@@ -25,14 +25,17 @@ export type NotificationType =
   | "FAST_TRACK_CLIENT"
   | "FAST_TRACK_LISTING"
   | "HOT_CLIENT_INACTIVE"
-  | "PERSONAL_REMINDER";
+  | "PERSONAL_REMINDER"
+  | "MANDATE_EXPIRING"
+  | "MANDATE_EXPIRED";
 
 export type NotificationEntityType =
   | "CLIENT"
   | "LISTING"
   | "VISIT"
   | "NEGOTIATION"
-  | "ARCHIVE_REQUEST";
+  | "ARCHIVE_REQUEST"
+  | "DOCUMENT";
 
 export interface INotification {
   _id?: Schema.Types.ObjectId;
@@ -81,6 +84,8 @@ const notificationSchema = new Schema<INotification>(
         "FAST_TRACK_LISTING",
         "HOT_CLIENT_INACTIVE",
         "PERSONAL_REMINDER",
+        "MANDATE_EXPIRING",
+        "MANDATE_EXPIRED",
       ],
       required: true,
     },
