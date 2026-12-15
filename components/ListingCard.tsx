@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { MapPin, Bed, Bath, Home, Building2 } from "lucide-react";
 import { formatPrice, formatPriceAlgeria } from "@/lib/utils";
+import { filledCount, roomFieldsRule } from "@/lib/listing-fields";
 import { Badge } from "./ui/badge";
 import Link from "next/link";
 import ROUTES from "@/constants/routes";
@@ -57,12 +58,16 @@ export default function ListingCard({ listing }: { listing: Listing }) {
                   {features.roomCount ?? features.bedrooms}
                 </div>
               )}
-            <div className="flex items-center gap-1">
-              <Bed className="w-4 h-4" /> {features.bedrooms}
-            </div>
-            <div className="flex items-center gap-1">
-              <Bath className="w-4 h-4" /> {features.bathrooms}
-            </div>
+            {roomFieldsRule(propertyType) !== "hidden" && filledCount(features.bedrooms) && (
+              <div className="flex items-center gap-1">
+                <Bed className="w-4 h-4" /> {features.bedrooms}
+              </div>
+            )}
+            {roomFieldsRule(propertyType) !== "hidden" && filledCount(features.bathrooms) && (
+              <div className="flex items-center gap-1">
+                <Bath className="w-4 h-4" /> {features.bathrooms}
+              </div>
+            )}
             <div className="flex items-center gap-1">
               <Building2 className="w-4 h-4" /> {features.facade}
             </div>

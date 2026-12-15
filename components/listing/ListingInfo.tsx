@@ -35,6 +35,7 @@ import { Avatar, AvatarFallback } from "../ui/avatar";
 import PhoneActionLink from "@/components/PhoneActionLink";
 import ListingDescription from "@/components/listing/ListingDescription";
 import { generateSocialPublicationDescription } from "@/lib/social-publication-description";
+import { filledCount, floorLabel, hasFloor, roomFieldsRule } from "@/lib/listing-fields";
 import { getListingPotential } from "@/lib/listing-potential";
 
 const LocationMap = dynamic(() => import("./LocationMap"), { ssr: false });
@@ -198,19 +199,24 @@ export default function ListingInfo({
             }`}
           />
         )}
-        <Stat icon={Bed} label="Chambres" value={listing.features.bedrooms} />
-        <Stat
-          icon={Bath}
-          label="Salles de bain"
-          value={listing.features.bathrooms}
-        />
+        {/* Only what the type has and what was filled: no « 0 » for a villa left empty, nothing for land or premises. */}
+        {roomFieldsRule(listing.propertyType) !== "hidden" && filledCount(listing.features.bedrooms) && (
+          <Stat icon={Bed} label="Chambres" value={listing.features.bedrooms} />
+        )}
+        {roomFieldsRule(listing.propertyType) !== "hidden" && filledCount(listing.features.bathrooms) && (
+          <Stat
+            icon={Bath}
+            label="Salles de bain"
+            value={listing.features.bathrooms}
+          />
+        )}
         <Stat
           icon={Ruler}
           label="Surface"
           value={`${listing.features.area} m²`}
         />
-        {listing.features.etage !== undefined && (
-          <Stat icon={Building2} label="Étage" value={listing.features.etage} />
+        {typeof listing.features.etage === "number" && hasFloor(listing.propertyType) && (
+          <Stat icon={Building2} label="Étage" value={floorLabel(listing.features.etage)} />
         )}
         {listing.features.nombreEtages !== undefined && (
           <Stat

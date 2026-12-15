@@ -1,5 +1,6 @@
 import { formatPriceAlgeria } from "@/lib/utils";
 import type { ListingInput } from "@/lib/validators/listing";
+import { filledCount, floorLabel, hasFloor, roomFieldsRule } from "@/lib/listing-fields";
 
 const propertyWording: Record<
   string,
@@ -82,9 +83,12 @@ export function generateSocialPublicationDescription(
   const city = listing.location.city?.trim();
   const location = [district, city].filter(Boolean).join(" – ");
   const action = listing.status === "En Location" ? "met en location" : "met en vente";
-  const roomCount = listing.features.roomCount ?? listing.features.bedrooms;
+  // Only what is filled, and only what the type has: no rooms for land or commercial premises, no empty line or « 0 ».
+  const rooms = roomFieldsRule(listing.propertyType) !== "hidden";
+  const roomCount = rooms ? [listing.features.roomCount, listing.features.bedrooms].find(filledCount) : undefined;
+  const bathrooms = rooms && filledCount(listing.features.bathrooms) ? listing.features.bathrooms : undefined;
   const layoutNotation = listing.features.layoutNotation ?? "F";
-  const roomLabel = roomCount > 0 ? ` ${layoutNotation}${roomCount}` : "";
+  const roomLabel = roomCount ? ` ${layoutNotation}${roomCount}` : "";
   const title = `${wording.titleArticle} ${wording.noun}${roomLabel} de ${listing.features.area} m² à ${location}`;
   const intro = `Découvrez ${wording.demonstrative} ${wording.noun} d’une superficie de ${listing.features.area} m², ${wording.agreement} à ${location}.`;
   const amenities = [
@@ -99,11 +103,12 @@ export function generateSocialPublicationDescription(
   ].filter(Boolean);
   const details = [
     `Type : ${type}`,
-    roomCount > 0 ? `Nombre de pièces : ${layoutNotation}${roomCount}` : null,
+    roomCount ? `Nombre de pièces : ${layoutNotation}${roomCount}` : null,
+    bathrooms ? `Salles de bain : ${bathrooms}` : null,
     `Superficie : ${listing.features.area} m²`,
     listing.features.facade ? `Façade : ${listing.features.facade} m` : null,
-    listing.features.etage !== undefined
-      ? `Étage : ${listing.features.etage}${listing.features.elevator ? " avec ascenseur" : ""}`
+    listing.features.etage !== undefined && listing.features.etage !== null && hasFloor(listing.propertyType)
+      ? `Étage : ${floorLabel(listing.features.etage)}${listing.features.elevator ? " avec ascenseur" : ""}`
       : null,
     listing.features.nombreEtages
       ? `Nombre d’étages : ${listing.features.nombreEtages}`

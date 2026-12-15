@@ -4,6 +4,7 @@ import Image from "next/image";
 import { Heart, MapPin, Bed, Bath, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, formatPrice } from "@/lib/utils";
+import { filledCount, roomFieldsRule } from "@/lib/listing-fields";
 
 export default function ListingCard({ listing }: { listing: Listing }) {
   const {
@@ -102,12 +103,12 @@ export default function ListingCard({ listing }: { listing: Listing }) {
                 {features.roomCount ?? features.bedrooms}
               </div>
             )}
-          {features?.bedrooms !== undefined && (
+          {roomFieldsRule(propertyType) !== "hidden" && filledCount(features?.bedrooms) && (
             <div className="flex items-center gap-1">
               <Bed size={16} /> {features.bedrooms}
             </div>
           )}
-          {features?.bathrooms !== undefined && (
+          {roomFieldsRule(propertyType) !== "hidden" && filledCount(features?.bathrooms) && (
             <div className="flex items-center gap-1">
               <Bath size={16} /> {features.bathrooms}
             </div>

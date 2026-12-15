@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { PROPERTY_TYPES } from "@/constants/values";
 
+/** An empty number field (empty text, null or not a number) counts as not filled. */
+const emptyToUndefined = (value: unknown) =>
+  value === "" || value === null || (typeof value === "number" && Number.isNaN(value)) ? undefined : value;
+
 /* ---------------------------------
    Reusable Enums
 ----------------------------------*/
@@ -58,8 +62,9 @@ export const listingSchema = z
     features: z.object({
       bedrooms: z.coerce.number().min(0).max(20),
       layoutNotation: z.enum(["F", "T"]).optional(),
-      roomCount: z.coerce.number().min(1).max(20).optional(),
-      bathrooms: z.coerce.number().min(0).max(20),
+      roomCount: z.preprocess(emptyToUndefined, z.coerce.number().min(1).max(20).optional()),
+      // Never required: only the surface and the seller's phone are. Land and premises have none.
+      bathrooms: z.preprocess(emptyToUndefined, z.coerce.number().min(0).max(20).optional()),
       facade: z.preprocess(
         (value) => (value === "" ? undefined : value),
         z.coerce.number().min(1).max(4).optional()
@@ -134,22 +139,6 @@ export const listingSchema = z
         message: "Type de bien personnalisé requis",
         path: ["propertyTypeCustom"],
       });
-    }
-    if (data.propertyType === "Appartement") {
-      if (!data.features.layoutNotation) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Nomenclature F ou T requise",
-          path: ["features", "layoutNotation"],
-        });
-      }
-      if (!data.features.roomCount) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Nombre de pièces requis",
-          path: ["features", "roomCount"],
-        });
-      }
     }
   });
 
