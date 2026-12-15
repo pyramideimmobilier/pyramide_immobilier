@@ -28,8 +28,8 @@ import { agencyListingsCatalogue, canReadAssistantSource, isAgencyScope, type As
 import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@/lib/assistant-client-lookup";
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
 import { addFollowUpNote } from "@/lib/assistant-followup-add";
-import { demandInQuestion, interestingClientsQuestion, interestingDemand, interestingDemandNote, interestingDemands, interestingDemandsMemo, memoFor, type DemandCriteria } from "@/lib/assistant-memo";
-import { aboutAgency, looksDarija, saveTaughtRule, taughtRulesFor, teachingIn, teachingRequest } from "@/lib/assistant-teach";
+import { currentInterestingDemands, demandInQuestion, interestingClientsQuestion, interestingDemand, interestingDemandNote, interestingDemandsMemo, memoFor, thresholdChange, type DemandCriteria } from "@/lib/assistant-memo";
+import { aboutAgency, loadThresholds, looksDarija, saveTaughtRule, saveThreshold, taughtRulesFor, teachingIn, teachingRequest } from "@/lib/assistant-teach";
 import { correctionsFor } from "@/lib/assistant-feedback";
 import { clientLabel, readContextClient, saveClientFact } from "@/lib/assistant-client-facts";
 import { clientFactIn, clientSearchQuestion, followUpNoteRequest, mentionsClient, mentionsProperty, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
@@ -426,11 +426,23 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   }
   // « Je veux que tu saches que… », « retiens que… », « 3qel bli… », or the answer to « que souhaitez-vous mémoriser ? »:
   // an agency rule from the manager (kept and used in later prompts), a personal note otherwise. Never asked twice.
+  // « Les villas c'est intéressant à partir de 6 milliards », « villa mzyana men 6 mlyar »: the manager changes a threshold.
+  await loadThresholds();
+  // An agent writing « retiens que… » gets the teaching answer below; without it, the threshold refusal after it.
+  const threshold = draft ? null : thresholdChange(question);
+  if (threshold && isAgencyScope(access)) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
+    return { ...await saveThreshold(access, threshold, language), conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
+  }
   const taught = draft ? null : teachingRequest(question, history, lastAssistantAnswer);
   if (taught) {
     const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
     if (taught.agency && (isAgencyScope(access) || taught.explicit)) return { ...await saveTaughtRule(access, taught.text, language), conversationTitle: "Règles de l’agence", interpretation: "ai" as const };
     return { ...await personalMemory(access, "remember_note", taught.text, question, lastAssistantAnswer, language, history.slice(-1)), conversationTitle: "Notes personnelles", interpretation: "ai" as const };
+  }
+  if (threshold) {
+    const language = /[\u0600-\u06FF]/.test(question) ? "ar" : looksDarija(question) ? "darija" : "fr";
+    return { ...await saveThreshold(access, threshold, language), conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
   }
   // « Ajoute dans le suivi de X que j'ai proposé V-0000584 », « zid f suivi… »: a new suivi entry, never the relances list.
   const followUpNote = followUpNoteRequest(question);
@@ -462,7 +474,7 @@ export async function answerAgencyQuestion(question: string, history: string[], 
     const answer = rule
       ? (darija ? `Ih, demande ${rule.level} (${rule.label}).` : `Oui, c'est une demande ${rule.level} (${rule.label}).`)
       : (darija ? "La, ma wsaltch l seuil ta3 les demandes intéressantes." : "Non, elle n'atteint pas les seuils des demandes intéressantes.")
-        + `\n${interestingDemands.map((item) => `• ${item.label} : ${item.level}`).join("\n")}`;
+        + `\n${currentInterestingDemands().map((item) => `• ${item.label} : ${item.level}`).join("\n")}`;
     return { answer, conversationTitle: "Demandes intéressantes", interpretation: "ai" as const };
   }
   // « Clients intéressants », « les bonnes opportunités », « chkoun l clients mzyanin »: the manager's thresholds, no model.

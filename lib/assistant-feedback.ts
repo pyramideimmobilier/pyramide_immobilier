@@ -39,7 +39,7 @@ let cache: { at: number; rows: Pick<AssistantFeedback, "question" | "correction"
 export async function correctionsFor(question: string, limit = 2) {
   try {
     if (!cache || Date.now() - cache.at > 60_000) {
-      const rows = await (await feedback()).find({ type: { $ne: "rule" } } as never, { projection: { question: 1, correction: 1 } }).sort({ createdAt: -1 }).limit(500).toArray();
+      const rows = await (await feedback()).find({ type: { $nin: ["rule", "threshold"] } } as never, { projection: { question: 1, correction: 1 } }).sort({ createdAt: -1 }).limit(500).toArray();
       cache = { at: Date.now(), rows };
     }
     const close = cache.rows.map((row) => ({ row, score: closeness(question, row.question) }))

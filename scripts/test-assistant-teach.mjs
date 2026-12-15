@@ -57,6 +57,8 @@ const phones = ["+12025550192", "+12025550193", "+12025550194"];
 const cleanup = async () => {
   await db.collection("clients").deleteMany({ phone: { $in: phones } });
   await db.collection("assistant_feedback").deleteMany({ type: "rule", createdAt: { $gte: started } });
+  await db.collection("assistant_feedback").deleteMany({ type: "threshold", updatedAt: { $gte: started } });
+  memo.setThresholdOverrides({});
   await db.collection("assistant_personal_memory").deleteMany({ userId: String(manager._id), createdAt: { $gte: started } });
 };
 await cleanup();
@@ -134,7 +136,7 @@ test("thresholds: 1 milliard = 10 000 000 DA, the most demanding rule wins", () 
     [{ type: "BUYER", wantedPropertyType: "Appartement", rooms: 4, budgetMax: 30_000_000 }, "Demande très intéressante (appartement F4 dès 3 milliards)"],
     [{ type: "BUYER", wantedPropertyType: "Appartement", rooms: 3, roomsMax: 4, budgetMax: 35_000_000 }, "Demande très intéressante (appartement F4 dès 3 milliards)"],
     [{ type: "BUYER", wantedPropertyType: "Villa", budgetMax: 120_000_000, extraNotes: "villa moderne, piscine" }, "Demande très intéressante (villa moderne dès 10 milliards)"],
-    [{ type: "BUYER", wantedPropertyType: "Villa", budgetMax: 60_000_000 }, "Demande très intéressante (villa dès 5 à 6 milliards)"],
+    [{ type: "BUYER", wantedPropertyType: "Villa", budgetMax: 60_000_000 }, "Demande très intéressante (villa dès 5 milliards)"],
     [{ type: "BUYER", wantedPropertyType: "Maison", budgetMax: 50_000_000, extraNotes: "vieille bâtisse à démolir" }, "Demande très intéressante (vieille bâtisse dès 5 milliards)"],
     [{ type: "BUYER", wantedPropertyType: "Local Commercial", budgetMax: 50_000_000 }, "Demande très intéressante (local commercial dès 5 milliards)"],
     [{ type: "BUYER", wantedPropertyType: "Appartement", rooms: 2, budgetMax: 55_000_000, extraNotes: "vue sur mer directe, première ligne" }, "Demande très intéressante (appartement vue sur mer directe, 1re ligne, dès 5 milliards)"],
@@ -174,4 +176,23 @@ test("« un F4 à 3,5 milliards, c'est intéressant ? »: answered from the thre
   const villa = await answerAgencyQuestion("villa moderne 12 milliards c'est intéressant ?", [], scope);
   assert.match(villa.answer, /villa moderne dès 10 milliards/);
   assert.equal(memo.demandInQuestion("clients intéressants"), null);
+});
+
+test("the manager changes a threshold in plain words (French and darija), an agent cannot", async () => {
+  const villa = { type: "BUYER", wantedPropertyType: "Villa", budgetMax: 55_000_000 };
+  assert.equal(memo.interestingDemandNote(villa), "Demande très intéressante (villa dès 5 milliards)");
+  const changed = await answerAgencyQuestion("les villas c'est intéressant à partir de 6 milliards", [], scope);
+  assert.equal(changed.answer, "Compris : villa très intéressante dès 6 milliards (avant 5).");
+  assert.equal(memo.interestingDemandNote(villa), "");
+  assert.equal(memo.interestingDemandNote({ ...villa, budgetMax: 60_000_000 }), "Demande très intéressante (villa dès 6 milliards)");
+  const f3 = await answerAgencyQuestion("retiens que F3 intéressant dès 2,5 milliards", [], scope);
+  assert.equal(f3.answer, "Compris : appartement F3 intéressante dès 2,5 milliards (avant 2).");
+  const darija = await answerAgencyQuestion("villa mzyana men 7 mlyar", [], scope);
+  assert.equal(darija.answer, "Fhamt : villa très intéressante men 7 mlyar (9bel 6).");
+  const agent = await answerAgencyQuestion("les villas c'est intéressant à partir de 3 milliards", [], { role: "AGENT", userId: String(manager._id) });
+  assert.equal(agent.answer, "Seul le gérant peut changer les seuils des demandes intéressantes.");
+  assert.equal(await db.collection("assistant_feedback").countDocuments({ type: "threshold", key: "villa", minBudget: 70_000_000 }), 1);
+  // A question is not a change.
+  assert.equal(memo.thresholdChange("un F4 à 3,5 milliards, c'est intéressant ?"), null);
+  assert.equal(memo.thresholdChange("un acheteur qui cherche une villa à 6 milliards c'est intéressant"), null);
 });

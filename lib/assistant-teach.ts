@@ -1,6 +1,6 @@
 import dbConnect from "@/lib/mongoose";
 import { isAgencyScope, type AssistantScope } from "@/lib/assistant-access";
-import { memoPlain } from "@/lib/assistant-memo";
+import { currentInterestingDemands, defaultInterestingDemands, inMilliards, memoPlain, setThresholdOverrides } from "@/lib/assistant-memo";
 import { keywords } from "@/lib/assistant-feedback";
 
 // The manager teaches the assistant a rule in plain words: « je veux que tu saches que… », « retiens que… »,
@@ -24,7 +24,7 @@ const teachingStart = [
 const agencyWords = / (?:demandes?|clients?|acheteurs?|vendeurs?|locataires?|budgets?|milliards?|millions?|mlyar|mlyoun|biens?|appartements?|apparts?|villas?|locals?|locaux|terrains?|maisons?|batisses?|f ?\d|interessant\w*|opportunit\w*|prix|commissions?|visites?|suivis?|relances?|agents?|annonces?) /u;
 
 /** Darija in latin letters (3qel, khassek, bli, kolchi…): the confirmation is written in Darija too. */
-export const looksDarija = (question: string) => / (?:3qel|a3qel|khass\w*|lazem|t3ref|3ref|bli|belli|kolchi|kolch|ga3|7fed|hfed|ta3|dyal|rah|wach|ila|golt\w*) /u.test(memoPlain(question));
+export const looksDarija = (question: string) => / (?:3qel|a3qel|khass\w*|lazem|t3ref|3ref|bli|belli|kolchi|kolch|ga3|7fed|hfed|ta3|dyal|rah|wach|ila|golt\w*|mzyan\w*|mlee7\w*|mli7\w*|mlyar|milyar|men) /u.test(memoPlain(question));
 
 /** A text about the agency's work (demands, budgets, property types…), as opposed to a personal matter. */
 export const aboutAgency = (text: string) => agencyWords.test(memoPlain(text));
@@ -76,7 +76,7 @@ export function teachingRequest(question: string, history: string[], lastAnswer?
   return text ? { text, agency: agencyWords.test(memoPlain(text)), explicit: false } : null;
 }
 
-export type TaughtRule = { type: "rule"; text: string; userId: string; role: string; createdAt: Date };
+export type TaughtRule = { type: "rule" | "threshold"; text?: string; key?: string; minBudget?: number; userId: string; role: string; createdAt: Date; updatedAt?: Date };
 
 async function rules() {
   const mongoose = await dbConnect();
@@ -116,7 +116,7 @@ export async function taughtRulesFor(question: string, limit = 3) {
   try {
     if (!cache || Date.now() - cache.at > 60_000) {
       const rows = await (await rules()).find({ type: "rule" }, { projection: { text: 1 } }).sort({ createdAt: -1 }).limit(200).toArray();
-      cache = { at: Date.now(), rows: rows.map((row) => row.text) };
+      cache = { at: Date.now(), rows: rows.map((row) => row.text ?? "") };
     }
     const asked = keywords(question);
     const close = cache.rows.map((text) => {
@@ -129,4 +129,45 @@ export async function taughtRulesFor(question: string, limit = 3) {
     // A storage failure must not stop the answer.
     return "";
   }
+}
+
+// ─── Thresholds of the « demandes intéressantes », changed by the manager in plain words ───────────────
+// Kept in assistant_feedback as { type: "threshold", key, minBudget }; the defaults are in lib/assistant-memo.ts.
+
+let thresholdsAt = 0;
+/** Loads the manager's changed thresholds (at most once a minute) so the interesting-demand code uses them. */
+export async function loadThresholds() {
+  if (Date.now() - thresholdsAt < 60_000) return;
+  try {
+    const rows = await (await rules()).find({ type: "threshold" }, { projection: { key: 1, minBudget: 1 } }).toArray();
+    setThresholdOverrides(Object.fromEntries(rows.filter((row) => typeof row.minBudget === "number").map((row) => [row.key, row.minBudget])));
+    thresholdsAt = Date.now();
+  } catch {
+    // A storage failure keeps the thresholds already known.
+  }
+}
+
+/** « Compris : villa très intéressante dès 6 milliards (avant 5). » Only the manager changes a threshold. */
+export async function saveThreshold(scope: AssistantScope, change: { id: string; budget: number }, language: Language) {
+  const say = (fr: string, en: string, ar: string, darija: string) => ({ fr, en, ar, darija })[language];
+  if (!isAgencyScope(scope)) {
+    return { answer: say(
+      "Seul le gérant peut changer les seuils des demandes intéressantes.",
+      "Only the manager can change the interesting-demand thresholds.",
+      "المدير وحده يمكنه تغيير عتبات الطلبات المهمة.",
+      "Ghir l gérant li y9der ybeddel les seuils ta3 les demandes intéressantes.") };
+  }
+  thresholdsAt = 0;
+  await loadThresholds();
+  const before = currentInterestingDemands().find((item) => item.id === change.id);
+  const base = defaultInterestingDemands.find((item) => item.id === change.id);
+  if (!before || !base) return { answer: say("Je n’ai pas reconnu ce seuil.", "I did not recognise this threshold.", "لم أتعرف على هذه العتبة.", "Ma fhamtch ina seuil.") };
+  const collection = await rules();
+  await collection.updateOne({ type: "threshold", key: change.id }, { $set: { minBudget: change.budget, userId: scope.userId, role: scope.role, updatedAt: new Date() }, $setOnInsert: { type: "threshold", key: change.id, createdAt: new Date() } }, { upsert: true });
+  thresholdsAt = 0;
+  await loadThresholds();
+  const name = base.name.replace(/,$/, "");
+  return { answer: language === "darija"
+    ? `Fhamt : ${name} ${before.level} men ${inMilliards(change.budget)} mlyar (9bel ${inMilliards(before.minBudget)}).`
+    : `Compris : ${name} ${before.level} dès ${inMilliards(change.budget)} milliards (avant ${inMilliards(before.minBudget)}).`, records: [] };
 }
