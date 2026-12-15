@@ -34,3 +34,9 @@ export function withoutHiddenRoomFields<T extends { propertyType: string; featur
   if (!hasFloor(data.propertyType)) features.etage = undefined;
   return { ...data, features };
 }
+
+/** « Rez-de-chaussée », « 1er », « 2ème », « 3ème »… for the description and the property page. */
+export function floorLabel(etage: number) {
+  if (etage === 0) return "Rez-de-chaussée";
+  return etage === 1 ? "1er" : `${etage}ème`;
+}

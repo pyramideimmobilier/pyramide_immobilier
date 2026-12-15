@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const req = createRequire(path.join(root, "package.json"));
 const { createJiti } = req("jiti");
 const jiti = createJiti(import.meta.url, { alias: { "@": root } });
-const { roomFieldsRule, withoutHiddenRoomFields, hasLayoutNotation, hasFloor } = await jiti.import(path.join(root, "lib/listing-fields.ts"));
+const { roomFieldsRule, withoutHiddenRoomFields, hasLayoutNotation, hasFloor, floorLabel } = await jiti.import(path.join(root, "lib/listing-fields.ts"));
 const { generateSocialPublicationDescription } = await jiti.import(path.join(root, "lib/social-publication-description.ts"));
 const { listingSchema, listingCreateSchema } = await jiti.import(path.join(root, "lib/validators/listing.ts"));
 
@@ -116,4 +116,10 @@ test("descriptions printed for the report", () => {
   ]) {
     console.log(`----- ${type}\n${generateSocialPublicationDescription(listing(type, features))}`);
   }
+});
+
+test("the floor is written as an ordinal", () => {
+  assert.deepEqual([0, 1, 2, 3].map(floorLabel), ["Rez-de-chaussée", "1er", "2ème", "3ème"]);
+  assert.match(generateSocialPublicationDescription(listing("Appartement", { area: 60, etage: 2 })), /Étage : 2ème\n/);
+  assert.match(generateSocialPublicationDescription(listing("Appartement", { area: 60, etage: 0 })), /Étage : Rez-de-chaussée\n/);
 });
