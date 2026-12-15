@@ -104,6 +104,7 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
               <th className="px-3 py-2">Client</th>
               <th className="px-3 py-2">Bien / référence</th>
               <th className="px-3 py-2">Date</th>
+              <th className="px-3 py-2">Fin du mandat</th>
               <th className="px-3 py-2">Généré par</th>
               <th className="px-3 py-2 text-right">Actions</th>
             </tr>
@@ -120,6 +121,11 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
                 </td>
                 <td className="px-3 py-2 text-muted-foreground">{row.listingLabel || "—"}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{dateFormat.format(new Date(row.createdAt))}</td>
+                <td className={cn("whitespace-nowrap px-3 py-2 text-muted-foreground",
+                  (row.mandateEnd?.state === "soon" || row.mandateEnd?.state === "today") && "font-medium text-orange-600 dark:text-orange-400",
+                  row.mandateEnd?.state === "expired" && "text-red-600/80 dark:text-red-400/80")}>
+                  {row.mandateEnd?.label ?? "—"}
+                </td>
                 <td className="px-3 py-2">{row.createdByName || "—"}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right">
                   <Button size="sm" variant="ghost" onClick={() => handlePrint(row)} disabled={printing === row.id}>
@@ -133,7 +139,7 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
             ))}
             {!visible.length && (
               <tr>
-                <td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">
+                <td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">
                   {query ? "Aucun document ne correspond à la recherche." : `Aucun document dans « ${activeName} » pour le moment.`}
                 </td>
               </tr>

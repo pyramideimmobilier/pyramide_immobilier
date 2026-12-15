@@ -17,6 +17,7 @@ import { DeleteListingButton } from "@/components/listing/DeleteListingButton";
 import { CopyClientListingLinkButton } from "@/components/listing/CopyClientListingLinkButton";
 import { SetBreadcrumbTitle } from "@/components/navigation/BreadcrumbTitleContext";
 import { FastTrackButton } from "@/components/FastTrackButton";
+import { ListingMandateEnd } from "@/components/listing/ListingMandateEnd";
 
 export default async function ListingDetailsPage({
   params,
@@ -62,6 +63,7 @@ export default async function ListingDetailsPage({
         </Button>
         <DeleteListingButton listingId={id} />
       </div>
+      <ListingMandateEnd listingId={id} />
 
       {dealDone && (
         <div className="mt-6 rounded-lg border border-green-200 bg-green-50 p-4 text-green-950 shadow-sm dark:border-green-900/50 dark:bg-green-950/25 dark:text-green-50">

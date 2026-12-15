@@ -29,6 +29,7 @@ import { assistantNameCollation, clientIdentityFilter, explicitPhoneIn } from "@
 import { analyticsInstructions, analyticsSchema, runAnalytics } from "@/lib/assistant-analytics";
 import { addFollowUpNote } from "@/lib/assistant-followup-add";
 import { memoFor } from "@/lib/assistant-memo";
+import { answerMandateExpiry, mandateExpiryQuestion } from "@/lib/mandate-expiry";
 import { clientSearchQuestion, followUpNoteRequest, listingStatQuestion, looksLikeCreation, newClientsQuestion, looksLikePipeline, type ListingState, type StatPeriod } from "@/lib/assistant-stats-words";
 
 const pipelineIntents = ["visit_feedback", "open_negotiation", "approve_negotiation", "begin_closing", "record_deposit", "close_deal"];
@@ -396,6 +397,11 @@ export async function answerAgencyQuestion(question: string, history: string[], 
   // "Organise-moi une visite" with nothing else (the chip): the empty visit form, without the model.
   if (canUseAssistantOperations(access.role) && /^\s*(?:aide[- ]moi [àa] )?(?:organise[rz]?|planifie[rz]?)(?:[- ]moi)? une visite(?: avec un agent)?\s*[.!]*\s*$/i.test(question)) {
     return { answer: "Complétez la visite :", visitForm: {}, visitContext: { pending: false } satisfies VisitContext, conversationTitle: titleForAssistantIntent("confirm_visit"), interpretation: "ai" as const };
+  }
+  // « Mandats qui expirent bientôt », « chkoun l mandats li qrab ykamlou »: from the mandate register, without the model.
+  if (!draft && mandateExpiryQuestion(question)) {
+    const darija = !/[\u0600-\u06FF]/.test(question) && / (?:chkoun|chkon|achmen|wach|li|qrab|9rab|ykamlou|ykemlou|kemlou|kmlou|salaw|ysaliw|ta3|dyal) /u.test(` ${question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `);
+    return { ...await answerMandateExpiry(access, darija), conversationTitle: "Mandats à renouveler", interpretation: "ai" as const };
   }
   // Mandates, bons de visite and the register are answered by their own module (no pending creation draft).
   if (!draft && isDocumentQuestion(question)) {
