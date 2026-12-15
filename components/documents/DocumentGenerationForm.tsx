@@ -152,11 +152,22 @@ export function DocumentGenerationForm({
   const defaultValues: FormValues = Object.fromEntries(
     template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (v.todayDefault ? today.replace(/\//g, "-") : typeof v.defaultValue === "string" ? v.defaultValue : "")]),
   );
+  // Bon de visite: the visitor is the client by default.
+  if (template.id === "bon-visite" && !defaultValues.visitVisitor) defaultValues.visitVisitor = defaultValues.clientFullName ?? "";
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues });
+  // The visitor's name follows the client's name until it is changed by hand.
+  const visitorTyped = useRef(false);
+  useEffect(() => {
+    if (template.id !== "bon-visite") return;
+    const subscription = form.watch((values, { name }) => {
+      if (name === "clientFullName" && !visitorTyped.current) form.setValue("visitVisitor", values.clientFullName ?? "");
+    });
+    return () => subscription.unsubscribe();
+  }, [form, template.id]);
 
   // The dialog can be reused for another model: start from that model's own fields each time it opens.
   useEffect(() => {
-    if (open) { form.reset(defaultValues); setExtraListings([]); }
+    if (open) { form.reset(defaultValues); setExtraListings([]); visitorTyped.current = false; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, template.id]);
 
@@ -172,6 +183,7 @@ export function DocumentGenerationForm({
 
   const handleClientSelect = async (clientId: string) => {
     setSelectedClientId(clientId);
+    visitorTyped.current = false;
     const client = clients.find((c) => c.value === clientId);
     if (!client?.referenceCode) return;
     const result = await fetchClientByReferenceCode(client.referenceCode);
@@ -208,6 +220,12 @@ export function DocumentGenerationForm({
   // Bon de visite: one visit can cover up to 4 properties (rows of the table). Rows 2 to 4 are added on demand;
   // each keeps the property chosen for it ("" when its designation is typed by hand).
   const isVisit = template.id === "bon-visite";
+  // Designation column of the bon de visite: "L-0000086 · Appartement F3 · Gambetta".
+  const visitDesignation = (l: Listing) => [
+    l.referenceCode,
+    `${l.propertyTypeCustom || l.propertyType || ""}${l.features?.roomCount ? ` ${l.features.layoutNotation || "F"}${l.features.roomCount}` : ""}`.trim(),
+    l.location?.district || l.location?.city,
+  ].filter(Boolean).join(" · ");
   const [extraListings, setExtraListings] = useState<string[]>([]);
   const extraKey = (index: number) => `propertyDesignationVisit${index + 2}`;
 
@@ -216,8 +234,7 @@ export function DocumentGenerationForm({
     if (!listing?.referenceCode) return undefined;
     const result = await fetchListingByReferenceCode(listing.referenceCode);
     if (!result.success || !result.data) return undefined;
-    const l = result.data;
-    return [l.title, l.features?.area ? `${l.features.area} m²` : "", typeof l.features?.etage === "number" ? `étage ${l.features.etage}` : ""].filter(Boolean).join(" · ");
+    return visitDesignation(result.data);
   };
   const selectExtra = async (index: number, listingId: string) => {
     setExtraListings((rows) => rows.map((id, i) => (i === index ? listingId : id)));
@@ -251,7 +268,7 @@ export function DocumentGenerationForm({
       propertyNature: `${l.propertyTypeCustom || l.propertyType || ""}${rooms}`.trim(),
       propertyLocation: [l.location?.address, l.location?.district, l.location?.city].filter(Boolean).join(", "),
       propertyDesignation: designation,
-      propertyDesignationVisit: designation,
+      propertyDesignationVisit: visitDesignation(l),
       propertyPrice: price,
       mandateNumber: l.mandateNumber,
     });
@@ -408,7 +425,7 @@ export function DocumentGenerationForm({
         name={variable.key}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
+            <FormLabel>{variable.label} {variable.required ? <span aria-hidden className="text-destructive">*</span> : <span className="text-xs font-normal text-muted-foreground">(facultatif)</span>}</FormLabel>
             <FormControl>
               {variable.format === "date" || variable.format === "birthdate" || variable.format === "freedate" ? (
                 // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
@@ -428,7 +445,8 @@ export function DocumentGenerationForm({
                 <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
               ) : (
-                <Input placeholder={variable.label} {...field} value={field.value || ""} />
+                <Input placeholder={variable.label} {...field} value={field.value || ""}
+                  onChange={(event) => { if (variable.key === "visitVisitor") visitorTyped.current = true; field.onChange(event); }} />
               )}
             </FormControl>
             {!!variable.options?.length && (
