@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     if (!conversationId) return NextResponse.json({ error: "Conversation introuvable." }, { status: 404 });
     const context = await recentConversation(owner, conversationId);
     const answerStarted = Date.now();
-    const result = await answerAgencyQuestion(question, context.questions, scope, context.clientId, context.visit, context.creation, context.pipeline, context.lastAssistantAnswer);
+    const result = await answerAgencyQuestion(question, context.questions, scope, context.clientId, context.visit, context.creation, context.pipeline, context.lastAssistantAnswer, context.listingId);
     if (process.env.ASSISTANT_TIMING === "1") console.info(`[assistant-timing] total answer ${Date.now() - answerStarted}ms · intent ${"interpretation" in result ? result.interpretation : "?"}`);
     let historySaved = false;
     if (conversationId) {
@@ -89,6 +89,7 @@ export async function POST(request: Request) {
           answer: result.answer,
           interpretation: result.interpretation,
           ...("clientContextId" in result && typeof result.clientContextId === "string" ? { clientContextId: result.clientContextId } : {}),
+          ...("listingContextId" in result && typeof result.listingContextId === "string" ? { listingContextId: result.listingContextId } : {}),
           ...("visitContext" in result && result.visitContext ? { visitContext: result.visitContext } : {}),
           ...("visitMessage" in result && result.visitMessage ? { visitMessage: result.visitMessage } : {}),
           ...("pipelineContext" in result ? { pipelineContext: result.pipelineContext } : {}),

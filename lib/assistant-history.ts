@@ -14,6 +14,8 @@ export type AssistantMessage = {
   interpretation?: string;
   verifiedReport?: boolean;
   clientContextId?: string;
+  /** The property the answer was about, for « ce bien » in the next questions. */
+  listingContextId?: string;
   visitContext?: VisitContext;
   visitMessage?: VisitMessageDraft;
   creationContext?: CreationDraft | null;
@@ -151,8 +153,8 @@ export async function readConversations(owner: string) {
     ...thread,
     title: thread.customTitle ? thread.title : compactConversationTitle(thread.title),
     pinned: Boolean(thread.pinned),
-    messages: thread.messages.map(({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm }) =>
-      ({ question, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm })),
+    messages: thread.messages.map(({ question, title, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm }) =>
+      ({ question, conversationTitle: title, answer, interpretation, verifiedReport, visitMessage, records, proposals, groups, moreHref, creationCard, visitForm })),
   }));
 }
 
@@ -162,6 +164,7 @@ export async function recentConversation(owner: string, id: string) {
   const recent = messages.slice(-4);
   const newestFirst = [...messages].reverse();
   const clientId = newestFirst.find((message) => message.clientContextId)?.clientContextId;
+  const listingId = newestFirst.find((message) => message.listingContextId)?.listingContextId;
   const visit = newestFirst.find((message) => message.visitContext)?.visitContext;
   const pipeline = newestFirst.find((message) => message.pipelineContext !== undefined)?.pipelineContext ?? undefined;
   return {
@@ -170,6 +173,7 @@ export async function recentConversation(owner: string, id: string) {
     questions: recent.map((message) => message.question),
     lastAssistantAnswer: messages.at(-1)?.answer,
     clientId,
+    listingId,
     visit: visit?.clientId && clientId && visit.clientId !== clientId ? undefined : visit,
   };
 }
