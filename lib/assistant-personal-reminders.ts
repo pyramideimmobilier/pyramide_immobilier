@@ -48,7 +48,7 @@ export async function createPersonalReminder(scope: AssistantScope, input: unkno
       `Reminder saved · ${when}\n• ${text}\nThe CRM alerts you while the site is open, or when you next open it.`,
       `تم حفظ التذكير · ${when}\n• ${text}\nيظهر التنبيه داخل الموقع أثناء فتحه أو عند فتحه لاحقًا.`,
       `Rappel tsajjel · ${when}\n• ${text}\nNfakrek f CRM ki site maftou7, wela ki t3awed t7ellou.`),
-    records: [{ label: text, detail: when, href: "/dashboard/assistant" }],
+    records: [{ label: text, detail: when, href: "/dashboard" }],
     personalReminderId: String(id),
   };
 }
@@ -68,7 +68,7 @@ export async function deliverDuePersonalReminders(userId: string, now = new Date
       const result = await db.collection("notifications").updateOne({ _id: reminder._id, recipient: new Types.ObjectId(userId) }, {
         $setOnInsert: {
           type: "PERSONAL_REMINDER", title: "Rappel personnel", body: reminder.text + " · " + format(reminder.dueAt) + " (Alger)",
-          link: "/dashboard/assistant", read: false, createdAt: now, updatedAt: now,
+          link: "/dashboard", read: false, createdAt: now, updatedAt: now,
         },
       }, { upsert: true });
       inserted += result.upsertedCount;

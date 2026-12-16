@@ -873,7 +873,7 @@ export async function fetchVisitClientMessage(visitId: string): Promise<ActionRe
     const property = listing ? listing.title || listing.referenceCode || "Bien immobilier"
       : [visit.externalProperty?.propertyType, visit.externalProperty?.address].filter(Boolean).join(", ") || "Bien immobilier";
     // The bon de visite is offered for our own properties (another agency's: later).
-    const { bonDeVisiteHref } = await import("../assistant-visit-confirmation");
+    const { bonDeVisiteHref } = await import("../bon-de-visite");
     const message = buildVisitMessage("confirmed", client ? { ...client, firstName: client.firstName || client.lastName } : undefined, property, new Date(visit.scheduledAt),
       agent ? { name: [agent.firstname, agent.lastname].filter(Boolean).join(" "), phone: agent.phone } : undefined);
     return { success: true, data: { ...message, ...(visit.listing ? { bonDeVisiteHref: await bonDeVisiteHref(String(visit.client), String(visit.listing), visitId) } : {}) } };

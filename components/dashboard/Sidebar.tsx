@@ -37,7 +37,6 @@ import {
   UserPlus,
   CalendarArrowUp,
   LayoutDashboard,
-  Sparkles,
   Building2,
   ClipboardList,
   FileText,
@@ -85,7 +84,6 @@ const sidebarConfig: SidebarGroup[] = [
         url: ROUTES.DASHBOARD,
         icon: LayoutDashboard,
       },
-      { title: "Assistant IA", url: "/dashboard/assistant", icon: Sparkles },
     ],
   },
   {

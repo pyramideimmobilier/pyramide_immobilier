@@ -1,8 +1,7 @@
 import dbConnect from "@/lib/mongoose";
-import { memoPlain } from "@/lib/assistant-memo";
 import { GeneratedDocument, Notification, User } from "@/models";
 import { MANAGER_NOTIFICATION_ROLES, isElevatedRole } from "@/constants/values";
-import { MANDATE_TEMPLATE_IDS, formatMandateDay, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateTerm } from "@/lib/mandates";
+import { MANDATE_TEMPLATE_IDS, formatMandateDay, mandateRenewalKey, mandateTerm, type MandateTerm } from "@/lib/mandates";
 
 export type MandateRow = {
   id: string; number?: string; templateId: string; templateName: string;
@@ -83,35 +82,4 @@ export async function sendMandateExpiryAlerts(now = new Date()) {
   }
   if (payloads.length) await Notification.insertMany(payloads);
   return { checked: mandates.length, sent: payloads.length };
-}
-
-/**
- * « mandats qui expirent bientôt », « quels mandats arrivent à échéance », « chkoun l mandats li qrab ykamlou »:
- * true for a question about mandates ending, never for one asking to make a mandate.
- */
-export function mandateExpiryQuestion(question: string) {
-  const text = memoPlain(question);
-  if (!/ mandats? /u.test(text)) return false;
-  if (/ (?:genere\w*|cree\w*|prepare\w*|fais|fait|redige\w*|dir|dirli|ajoute\w*|nouveau) /u.test(text)) return false;
-  return / (?:expir\w*|echeance\w*|echu\w*|finissent|terminent|termine\w*|bientot|renouvel\w*|qrab|9rab|ykamlou|ykemlou|ykamel|yekmel|kmel\w*|salaw|ysaliw|ysali|wfaw|ofaw|li qrab) /u.test(text);
-}
-
-/** The answer of the assistant: the mandates ending in the next 30 days and those ended in the last 30, soonest first. */
-export async function answerMandateExpiry(scope: { role?: string; userId?: string }, darija = false) {
-  const rows = await expiringMandates(scope, 30, 30);
-  const coming = rows.filter(({ term }) => term.daysLeft >= 0);
-  const ended = rows.filter(({ term }) => term.daysLeft < 0);
-  if (!rows.length) {
-    return { answer: darija ? "Ma kayen 7atta mandat yekmel f had 30 youm." : "Aucun mandat n’expire dans les 30 prochains jours.", records: [] };
-  }
-  const line = (row: MandateRow) => `• ${mandateSubject(row)} · ${mandateEndLabel(row.term)}`;
-  const answer = [
-    coming.length ? `${darija ? "Mandats li qrab ykamlou (30 youm)" : "Mandats qui expirent dans les 30 prochains jours"} : ${coming.length}\n${coming.map(line).join("\n")}` : "",
-    ended.length ? `${darija ? "Kemlou f had 30 youm" : "Expirés depuis moins de 30 jours"} : ${ended.length}\n${ended.map(line).join("\n")}` : "",
-  ].filter(Boolean).join("\n\n");
-  const records = rows.slice(0, 10).map((row) => ({
-    label: `${row.number ? `N° ${row.number}` : row.templateName} · ${mandateEndLabel(row.term)}`,
-    href: row.listingId ? `/dashboard/listings/${row.listingId}` : row.clientId ? `/dashboard/clients/${row.clientId}` : "/dashboard/documents/history",
-  }));
-  return { answer, records };
 }

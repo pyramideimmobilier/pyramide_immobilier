@@ -103,7 +103,6 @@ export const getLeadSourceLabel = (value?: string) =>
   LEAD_SOURCES.find((source) => source.value === value)?.label ?? "Non renseignée";
 
 export const routeTitles: Record<string, string> = {
-  "/dashboard/assistant": "Assistant IA",
   "/dashboard/documents": "Documents",
   "/dashboard/documents/history": "Registre",
   // === Auth ===

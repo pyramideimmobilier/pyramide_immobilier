@@ -1,4 +1,4 @@
-// Mandate end dates, the daily in-app alert and the assistant's answer, on the LOCAL database only.
+// Mandate end dates, and the daily in-app alert, on the LOCAL database only.
 // Test mandates and their notifications are removed at the end. Run: node --test scripts/test-mandate-expiry.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ process.env.MONGODB_URI = "mongodb://127.0.0.1:27029/Pyramide-Immobilier";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const jiti = createJiti(import.meta.url, { alias: { "@": root } });
 const { mandateTerm, mandateEndLabel, formatMandateDay } = await jiti.import("@/lib/mandates");
-const { sendMandateExpiryAlerts, answerMandateExpiry, mandateExpiryQuestion, currentMandates } = await jiti.import("@/lib/mandate-expiry");
+const { sendMandateExpiryAlerts, currentMandates } = await jiti.import("@/lib/mandate-expiry");
 const mongoose = (await jiti.import("mongoose")).default;
 const dbConnect = (await jiti.import("@/lib/mongoose")).default;
 await dbConnect();
@@ -75,22 +75,4 @@ test("a newer mandate for the same property renews the old one", async () => {
   const renewed = await mandate(60, { listing, createdAt: new Date() });
   const ids = (await currentMandates()).map((row) => row.id);
   assert.ok(ids.includes(String(renewed)) && !ids.includes(String(old)));
-});
-
-test("the assistant lists the mandates ending soon, in French and darija", async () => {
-  for (const phrase of ["mandats qui expirent bientôt", "quels mandats arrivent à échéance ?", "chkoun l mandats li qrab ykamlou", "les mandats à renouveler"]) {
-    assert.equal(mandateExpiryQuestion(phrase), true, phrase);
-  }
-  for (const phrase of ["génère un mandat de vente", "fais un mandat de recherche location pour BUY-00001", "combien de biens publiés"]) {
-    assert.equal(mandateExpiryQuestion(phrase), false, phrase);
-  }
-  await mandate(2);
-  const fr = await answerMandateExpiry({ role: "ADMIN", userId: String(manager._id) });
-  assert.match(fr.answer, /^Mandats qui expirent dans les 30 prochains jours : \d+/);
-  assert.match(fr.answer, /Mandat de vente · N° TEST-2-\d+ · Client Test Mandat · Expire dans 2 jours/);
-  const darija = await answerMandateExpiry({ role: "ADMIN", userId: String(manager._id) }, true);
-  assert.match(darija.answer, /^Mandats li qrab ykamlou \(30 youm\)/);
-  // An agent only sees the mandates they generated.
-  const other = await answerMandateExpiry({ role: "AGENT", userId: String(new mongoose.Types.ObjectId()) });
-  assert.equal(other.answer, "Aucun mandat n’expire dans les 30 prochains jours.");
 });
