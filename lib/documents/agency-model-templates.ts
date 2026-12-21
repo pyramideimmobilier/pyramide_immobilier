@@ -2,7 +2,7 @@
 // dotted blank of the original; an empty field prints the original dots again.
 import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
-// Dates are typed JJ-MM-AAAA; the national ID card number has 18 digits.
+// Dates are typed JJ-MM-AAAA; identity card numbers are numeric.
 // Prices are typed in DA; the form shows the same amount in centimes below the field.
 const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate", propertyKeysDate: "freedate", propertyKeysCount: "count", paymentAmount: "amount", paymentDate: "date" };
 // Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
@@ -236,5 +236,11 @@ const PROPERTY_TITLES: Record<string, string> = {
 export const AGENCY_MODEL_TEMPLATES: DocumentTemplate[] = MODELS.map((template) => ({
   ...template,
   propertyTitle: PROPERTY_TITLES[template.id],
-  variables: template.variables.map((variable) => ({ ...variable, section: variable.section ?? sectionOf(variable.key) })),
+  variables: [
+    ...template.variables.map((variable) => ({ ...variable, section: variable.section ?? sectionOf(variable.key),
+      ...(variable.key === "clientQuality" ? { hidden: true, required: false } : {}),
+      ...(variable.key === "clientCommune" && template.variables.some((item) => item.key === "clientBirthPlace") ? { hidden: true, required: false } : {}),
+    })),
+    ...(template.variables.some((variable) => variable.key === "clientBirthPlace") ? [{ key: "clientBirthAbroad", placeholder: "{{CLIENT_BIRTH_ABROAD}}", label: "Né(e) à l’étranger", type: "text" as const, required: false, hidden: true, section: "client" as const, defaultValue: "false" }] : []),
+  ],
 }));

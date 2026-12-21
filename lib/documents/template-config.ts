@@ -18,7 +18,7 @@ export interface TemplateVariable {
   autoDate?: boolean;
   /** Filled by the system (place, dates, mandate number): not shown in the form. */
   hidden?: boolean;
-  /** Typed with a mask and checked: a date JJ-MM-AAAA, or a national ID card number of 18 digits. */
+  /** Typed with a mask and checked: a date JJ-MM-AAAA, or a numeric identity card number. */
   /** freedate: a date that may be in the future (the day a sold property is free of occupants). */
   /** count: a whole number of at least 1 (the keys handed over). */
   format?: "date" | "birthdate" | "freedate" | "cni" | "amount" | "count";
@@ -105,7 +105,7 @@ export function maskDate(value: string, previous = ""): string {
 export function formatError(format: TemplateVariable["format"], value: string): string | null {
   const text = value.trim();
   if (format === "count") return /^\d{1,3}$/.test(text) && Number(text) >= 1 ? null : "Indiquez un nombre de clés (1 ou plus).";
-  if (format === "cni") return /^\d{18}$/.test(text) ? null : "Le N° de la carte d’identité doit contenir exactement 18 chiffres.";
+  if (format === "cni") return /^\d+$/.test(text) ? null : "Le N° de la carte d’identité doit contenir uniquement des chiffres.";
   if (format === "date" || format === "birthdate" || format === "freedate") {
     const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(text);
     if (!match) return "Saisissez la date au format JJ-MM-AAAA.";

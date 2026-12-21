@@ -1,6 +1,6 @@
 import { Schema, model, models } from "mongoose";
 
-// One counter per series and year (for example "MANDAT-2026"), incremented atomically.
+// One counter per series and year (for example "DOCUMENT:mandat-vente:2026"), incremented atomically.
 export interface IDocumentCounter {
   _id: string;
   sequence: number;

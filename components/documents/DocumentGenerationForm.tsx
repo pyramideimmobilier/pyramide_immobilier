@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect, useRef } from "react";
+import { useState, useTransition, useEffect, useRef, useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -38,6 +38,10 @@ import {
   ClientOption,
   ListingOption,
 } from "@/lib/actions/document.action";
+import { PropertyDesignationInput } from "@/components/documents/PropertyDesignationInput";
+import { documentClientQuality, propertyDesignation } from "@/lib/documents/form-values";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { Combobox } from "@/components/ui/combobox";
 
 type FormValues = Record<string, string>;
@@ -54,13 +58,6 @@ interface DocumentGenerationFormProps {
   visitId?: string;
 }
 
-const CLIENT_QUALITY: Record<string, string> = {
-  BUYER: "Acheteur",
-  SELLER: "Propriétaire vendeur",
-  RENTER: "Locataire",
-  INVESTOR: "Investisseur",
-  INTERMEDIARY: "Intermédiaire",
-};
 // For these mandates the client is the owner of the property: choosing the property can fill the client.
 const OWNER_MANDATES = new Set(["mandat-vente", "mandat-mise-en-location"]);
 // Which properties each model may pick: rental mandates show rentals only, sale and purchase mandates
@@ -125,6 +122,7 @@ export function DocumentGenerationForm({
   const [selectedListingId, setSelectedListingId] = useState<string>("");
   // "pick": choose an existing client and fill from the CRM; "manual": type everything, no client record.
   const today = todayForDocuments();
+  const [designationSeed, setDesignationSeed] = useState({ area: "", floor: "", version: 0 });
 
   const needsClients = template.variables.some((v) => v.type === "client");
   const needsListings = template.variables.some((v) => v.type === "listing");
@@ -145,16 +143,20 @@ export function DocumentGenerationForm({
 
   // Every field shown is required; dates and the ID card number are checked as they are typed.
   const schema = z.object(Object.fromEntries(template.variables.map((v) => [v.key,
-    v.type !== "text" || !v.required ? z.string() : z.string().trim().min(1, "Ce champ est obligatoire.").superRefine((value, ctx) => {
+    v.type !== "text" || !v.required ? z.string() : z.string().trim().min(1, "").superRefine((value, ctx) => {
+      if (!value.trim()) return;
       const message = v.format ? formatError(v.format, value) : null;
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     })])));
   const defaultValues: FormValues = Object.fromEntries(
-    template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (v.todayDefault ? today.replace(/\//g, "-") : typeof v.defaultValue === "string" ? v.defaultValue : "")]),
+    template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (v.key === "clientQuality" ? documentClientQuality(template.id) : v.todayDefault ? today.replace(/\//g, "-") : typeof v.defaultValue === "string" ? v.defaultValue : "")]),
   );
   // Bon de visite: the visitor is the client by default.
   if (template.id === "bon-visite" && !defaultValues.visitVisitor) defaultValues.visitVisitor = defaultValues.clientFullName ?? "";
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues });
+  const updateDesignation = useCallback((value: string) => {
+    form.setValue("propertyDesignation", value, { shouldDirty: true, shouldValidate: true });
+  }, [form]);
   // The visitor's name follows the client's name until it is changed by hand.
   const visitorTyped = useRef(false);
   useEffect(() => {
@@ -167,7 +169,7 @@ export function DocumentGenerationForm({
 
   // The dialog can be reused for another model: start from that model's own fields each time it opens.
   useEffect(() => {
-    if (open) { form.reset(defaultValues); setExtraListings([]); visitorTyped.current = false; }
+    if (open) { form.reset(defaultValues); setExtraListings([]); setSelectedClientId(""); setSelectedListingId(""); presetDone.current = false; setDesignationSeed((old) => ({ area: "", floor: "", version: old.version + 1 })); visitorTyped.current = false; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, template.id]);
 
@@ -189,7 +191,8 @@ export function DocumentGenerationForm({
     const result = await fetchClientByReferenceCode(client.referenceCode);
     if (!result.success || !result.data) return;
     const c = result.data as Client & { address?: string };
-    const fullName = [c.lastName, c.firstName].filter(Boolean).join(" ");
+    const identity = c.documentIdentity;
+    const fullName = [c.lastName, c.firstName].filter(Boolean).join(" ") || identity?.fullName || "";
     // A newly chosen client replaces the previous one: clear what the previous client filled.
     template.variables
       .filter((v) => v.section === "client" && v.type === "text" && !v.autoDate)
@@ -201,11 +204,15 @@ export function DocumentGenerationForm({
       visitVisitor: fullName,
       clientPhone: [c.phone, c.phone2].filter(Boolean).join(" / "),
       clientAddress: c.address || c.city,
-      clientWilaya: c.city,
-      clientQuality: CLIENT_QUALITY[c.type],
+      clientBirthDate: identity?.birthDate, clientBirthPlace: identity?.birthPlace || identity?.commune,
+      clientBirthAbroad: identity?.birthAbroad ? "true" : "false",
+      clientCommune: identity?.commune, clientWilaya: identity?.wilaya,
+      clientIdNumber: identity?.idNumber, clientIdDate: identity?.idDate, clientIdPlace: identity?.idPlace,
+      clientQuality: documentClientQuality(template.id, c.type),
     });
     // For a search mandate the property column describes what the client looks for: take it from the client file.
     if (template.propertyTitle === "Bien recherché") {
+      setDesignationSeed((old) => ({ area: c.wantedArea ? String(c.wantedArea) : "", floor: "", version: old.version + 1 }));
       const layout = c.rooms ? ` ${c.wantedLayoutNotation || "F"}${c.rooms}` : "";
       const budget = c.budgetMax || c.budgetMin;
       fill({
@@ -259,11 +266,11 @@ export function DocumentGenerationForm({
     const rooms = l.features?.roomCount ? ` ${l.features.layoutNotation || "F"}${l.features.roomCount}` : "";
     const price = typeof l.price === "number" && l.price > 0 ? formatAmount(l.price) : l.priceLabel || "";
     // The property's internal reference is not written in the documents (the register keeps it).
-    const designation = [
-      l.title,
-      l.features?.area ? `${l.features.area} m²` : "",
-      typeof l.features?.etage === "number" ? `étage ${l.features.etage}` : "",
-    ].filter(Boolean).join(" · ");
+    const nature = `${l.propertyTypeCustom || l.propertyType || ""}${rooms}`.trim();
+    const area = l.features?.area ? String(l.features.area) : "";
+    const floor = typeof l.features?.etage === "number" ? String(l.features.etage) : "";
+    const designation = propertyDesignation(nature, area, floor);
+    setDesignationSeed((old) => ({ area, floor, version: old.version + 1 }));
     fill({
       propertyNature: `${l.propertyTypeCustom || l.propertyType || ""}${rooms}`.trim(),
       propertyLocation: [l.location?.address, l.location?.district, l.location?.city].filter(Boolean).join(", "),
@@ -309,7 +316,7 @@ export function DocumentGenerationForm({
     // Every property row added to the bon de visite needs its designation.
     const emptyRows = extraListings.map((_, index) => extraKey(index)).filter((key) => !data[key]?.trim());
     if (emptyRows.length) {
-      emptyRows.forEach((key) => form.setError(key, { message: "Ce champ est obligatoire." }));
+      emptyRows.forEach((key) => form.setError(key, { type: "required", message: "" }));
       toast.error("Formulaire incomplet", { description: "Remplissez les champs indiqués en rouge." });
       return;
     }
@@ -328,7 +335,7 @@ export function DocumentGenerationForm({
           return;
         }
         setGeneratedDoc(result.data);
-        toast.success("Document généré", { description: "Le document est prêt à être téléchargé" });
+        toast.success("Document généré", { description: result.data.clientUpdated ? "Document prêt et fiche client mise à jour." : "Le document est prêt à être téléchargé" });
       } catch (error) {
         toast.error("Erreur", {
           description: error instanceof Error ? error.message : "Une erreur est survenue lors de la génération",
@@ -375,7 +382,7 @@ export function DocumentGenerationForm({
   };
 
   const renderField = (variable: TemplateVariable) => {
-    if (variable.hidden) return null;
+    if (variable.hidden || (variable.key === "propertyNature" && template.variables.some((item) => item.key === "propertyDesignation"))) return null;
     if (variable.type === "client") {
       return (
         <FormItem key={variable.key}>
@@ -396,7 +403,6 @@ export function DocumentGenerationForm({
             emptyText="Aucun client trouvé"
             className="min-w-0"
           />
-          <FormDescription className="text-xs">Les champs se remplissent avec sa fiche. Sinon, saisissez-les ci-dessous.</FormDescription>
         </FormItem>
       );
     }
@@ -414,10 +420,20 @@ export function DocumentGenerationForm({
             emptyText="Aucun bien trouvé"
             className="min-w-0"
           />
-          <FormDescription className="text-xs">Ou remplissez les champs du bien à la main.</FormDescription>
         </FormItem>
       );
     }
+    if (variable.key === "clientBirthAbroad") return null;
+    const abroad = form.watch("clientBirthAbroad") === "true";
+    const label = variable.key === "clientBirthPlace" ? (abroad ? "Ville de naissance" : "Commune de naissance") : variable.key === "clientWilaya" ? (abroad ? "Pays de naissance" : "Wilaya de naissance") : variable.label;
+    if (variable.key === "propertyDesignation") return <FormItem key={variable.key}>
+      <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
+      <PropertyDesignationInput key={designationSeed.version} onChange={updateDesignation}
+        invalid={Boolean(form.formState.errors.propertyNature || form.formState.errors[variable.key])}
+        nature={form.watch("propertyNature") ?? ""} onNatureChange={(value) => form.setValue("propertyNature", value, { shouldDirty: true })}
+        area={designationSeed.area} floor={designationSeed.floor} />
+      {(form.formState.errors.propertyNature?.message || form.formState.errors[variable.key]?.message) && <p className="text-sm text-destructive">{form.formState.errors.propertyNature?.message || form.formState.errors[variable.key]?.message}</p>}
+    </FormItem>;
     return (
       <FormField
         key={variable.key}
@@ -425,7 +441,16 @@ export function DocumentGenerationForm({
         name={variable.key}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>{variable.label} {variable.required ? <span aria-hidden className="text-destructive">*</span> : <span className="text-xs font-normal text-muted-foreground">(facultatif)</span>}</FormLabel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FormLabel>{label} {variable.required ? <span aria-hidden className="text-destructive">*</span> : <span className="text-xs font-normal text-muted-foreground">(facultatif)</span>}</FormLabel>
+              {variable.key === "clientBirthPlace" && <div className="flex items-center gap-2">
+                <Checkbox id="document-birth-abroad" checked={abroad} onCheckedChange={(checked) => {
+                  form.setValue("clientBirthAbroad", checked === true ? "true" : "false", { shouldDirty: true });
+                  form.setValue("clientCommune", ""); form.setValue("clientWilaya", "");
+                }} />
+                <Label htmlFor="document-birth-abroad" className="text-xs font-normal">Né(e) à l’étranger</Label>
+              </div>}
+            </div>
             <FormControl>
               {variable.format === "date" || variable.format === "birthdate" || variable.format === "freedate" ? (
                 // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
@@ -442,10 +467,10 @@ export function DocumentGenerationForm({
                 <Input {...field} value={field.value || ""} placeholder="Nombre" inputMode="numeric" autoComplete="off" maxLength={3}
                   onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 3))} />
               ) : variable.format === "cni" ? (
-                <Input {...field} value={field.value || ""} placeholder="18 chiffres" inputMode="numeric" autoComplete="off" maxLength={18}
-                  onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 18))} />
+                <Input {...field} value={field.value || ""} placeholder="Numéro de la carte d’identité" inputMode="numeric" autoComplete="off"
+                  onChange={(event) => field.onChange(event.target.value.replace(/\D/g, ""))} />
               ) : (
-                <Input placeholder={variable.label} {...field} value={field.value || ""}
+                <Input placeholder={label} {...field} value={field.value || ""}
                   onChange={(event) => { if (variable.key === "visitVisitor") visitorTyped.current = true; field.onChange(event); }} />
               )}
             </FormControl>
@@ -457,7 +482,7 @@ export function DocumentGenerationForm({
                 ))}
               </div>
             )}
-            {variable.format === "cni" && <FormDescription className="text-xs">{(field.value || "").length}/18 chiffres</FormDescription>}
+
             {variable.format === "amount" && inCentimes(field.value) && <FormDescription className="text-xs">= {inCentimes(field.value)}</FormDescription>}
             <FormMessage />
           </FormItem>

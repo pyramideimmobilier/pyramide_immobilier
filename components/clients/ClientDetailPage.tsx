@@ -346,6 +346,21 @@ export default function ClientDetailPage({
       )}
 
       {/* Edit Form */}
+      {client.documentIdentity && <Card>
+        <CardHeader><CardTitle>Identité et documents</CardTitle></CardHeader>
+        <CardContent><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {[
+            ["Adresse", client.address], ["Date de naissance", client.documentIdentity.birthDate],
+            [client.documentIdentity.birthAbroad ? "Ville de naissance" : "Commune de naissance", client.documentIdentity.birthPlace || client.documentIdentity.commune],
+            [client.documentIdentity.birthAbroad ? "Pays de naissance" : "Wilaya", client.documentIdentity.wilaya],
+            ["N° de carte d’identité", client.documentIdentity.idNumber],
+            ["Carte délivrée le", client.documentIdentity.idDate], ["Carte délivrée par", client.documentIdentity.idPlace],
+          ].filter(([, value]) => value).map(([label, value]) => <div key={label}>
+            <dt className="text-sm text-muted-foreground">{label}</dt><dd className="font-medium">{value}</dd>
+          </div>)}
+        </dl></CardContent>
+      </Card>}
+
       <Card>
         <CardHeader>
           <CardTitle>Fiche client</CardTitle>
