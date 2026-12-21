@@ -207,6 +207,8 @@ interface Client {
   phone2?: string;
   phoneKeys?: string[];
   email?: string;
+  address?: string;
+  documentIdentity?: import("@/lib/documents/form-values").DocumentIdentity;
 
   budgetMin?: number;
   budgetMax?: number;

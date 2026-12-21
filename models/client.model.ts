@@ -36,6 +36,8 @@ export interface IClient {
   phone2?: string;
   phoneKeys?: string[];
   email?: string;
+  address?: string;
+  documentIdentity?: import("@/lib/documents/form-values").DocumentIdentity;
 
   budgetMin?: number;
   budgetMax?: number;
@@ -108,6 +110,11 @@ const clientSchema = new Schema<IClient>(
     phone2: String,
     phoneKeys: { type: [String], default: undefined },
     email: String,
+    address: String,
+    documentIdentity: {
+      fullName: String, birthDate: String, birthPlace: String, birthAbroad: Boolean,
+      commune: String, wilaya: String, idNumber: String, idDate: String, idPlace: String, quality: String,
+    },
 
     budgetMin: Number,
     budgetMax: Number,

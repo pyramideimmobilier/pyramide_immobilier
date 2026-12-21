@@ -8,10 +8,15 @@ import dbConnect from "@/lib/mongoose";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
-import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
+import { LEASE_DURATION, MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
 import { amountInWords } from "../documents/amount-words";
 import { Types } from "mongoose";
-import { Client, DocumentCounter, GeneratedDocument, Listing, Visit } from "@/models";
+import { revalidatePath } from "next/cache";
+import { birthPlaceLabels, clientDetailsPatch, documentClientQuality } from "@/lib/documents/form-values";
+import { nextDocumentNumber } from "@/lib/documents/numbering";
+import { hasPermission } from "@/lib/roleCheck";
+import { isElevatedRole } from "@/constants/values";
+import { Client, GeneratedDocument, Listing, Visit } from "@/models";
 import { isMandate, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
 import { canSeeDocumentRegister } from "@/constants/values";
 
@@ -30,6 +35,7 @@ interface GenerateDocumentParams {
 
 export interface GenerateDocumentResult {
   filename: string;
+  clientUpdated?: boolean;
   /** Mandate register number, for mandates. */
   number?: string;
   documentId: string;
@@ -174,7 +180,7 @@ export async function fetchClientByReferenceCode(
     await dbConnect();
 
     const client = await Client.findOne({ referenceCode })
-      .select("firstName lastName phone phone2 email address city referenceCode type preferredLocation budgetMin budgetMax priceCurrency wantedPropertyType wantedLayoutNotation rooms wantedArea")
+      .select("firstName lastName phone phone2 email address city referenceCode type preferredLocation budgetMin budgetMax priceCurrency wantedPropertyType wantedLayoutNotation rooms wantedArea documentIdentity")
       .lean();
 
     if (!client) {
@@ -249,14 +255,14 @@ export async function fetchListingByReferenceCode(
  * Next mandate number, shown in the form as a preview. The real number is reserved only when the
  * document is generated (atomic $inc), so two agents never get the same one.
  */
-export async function fetchNextMandateNumber(): Promise<ActionResponse<string>> {
+export async function fetchNextMandateNumber(templateId = "mandat-vente"): Promise<ActionResponse<string>> {
   try {
     const user = await getUserBySessionEmail();
     if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
     await dbConnect();
-    const year = new Date().getFullYear();
-    const counter = await DocumentCounter.findById(`MANDAT-${year}`).lean<{ sequence?: number }>();
-    return { success: true, data: `${String((counter?.sequence ?? 0) + 1).padStart(4, "0")}/${year}` };
+    if (!getTemplateById(templateId)?.autoNumber) return { success: false, error: { message: "Ce modèle n’a pas de numéro de mandat." }, status: 400 };
+    const year = Number(todayForDocuments().slice(-4));
+    return { success: true, data: await nextDocumentNumber(templateId, year, false) };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }
@@ -282,7 +288,8 @@ export async function generateDocument(
 
     await dbConnect();
 
-    const { templateId, data } = params;
+    const { templateId } = params;
+    const data = { ...params.data };
 
     // 2. Get template configuration
     const template = getTemplateById(templateId);
@@ -293,6 +300,25 @@ export async function generateDocument(
         status: 404,
       };
     }
+
+    const birthplace = String(data.clientBirthPlace || data.clientCommune || "").trim();
+    if (birthplace) {
+      data.clientBirthPlace = birthplace;
+      data.clientCommune = birthplace;
+    }
+    if (template.variables.some((variable) => variable.key === "clientQuality") && !String(data.clientQuality ?? "").trim()) {
+      data.clientQuality = documentClientQuality(templateId);
+    }
+    let selectedClient: { _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string } | null = null;
+    const clientScope = isElevatedRole(user.data.role) ? {} : { $or: [{ assignedAgent: user.data._id }, { createdBy: user.data._id }] };
+    if (params.clientId) {
+      if (!Types.ObjectId.isValid(params.clientId)) return { success: false, error: { message: "Client invalide." }, status: 400 };
+      if (!hasPermission(user.data.role, "manage_clients")) return { success: false, error: { message: "Ce profil ne peut pas mettre à jour une fiche client." }, status: 403 };
+      selectedClient = await Client.findOne({ _id: params.clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
+      if (!selectedClient) return { success: false, error: { message: "Client introuvable ou non accessible." }, status: 404 };
+    }
+
+    if (template.variables.some((variable) => variable.key === "clientQuality")) data.clientQuality = documentClientQuality(templateId, selectedClient?.type);
 
     const missingFields = template.variables
       .filter((variable) => variable.required)
@@ -308,28 +334,20 @@ export async function generateDocument(
       };
     }
 
-    // Dates JJ-MM-AAAA and the 18-digit ID card number are checked here too, whatever the form sent.
+    // Validate typed values on the server as well as in the form.
     const badFormat = template.variables
       .map((variable) => variable.format && typeof data[variable.key] === "string" ? formatError(variable.format, data[variable.key] as string) : null)
       .find(Boolean);
     if (badFormat) return { success: false, error: { message: badFormat }, status: 400 };
+    const badChoice = template.variables.find((variable) => variable.optionsOnly && (variable.required || data[variable.key]) && !variable.options?.includes(String(data[variable.key] ?? "")));
+    if (badChoice) return { success: false, error: { message: `Choix invalide : ${badChoice.label}` }, status: 400 };
 
     // 3. Locate the model
     const templatesDir = path.join(process.cwd(), "public", "templates");
     const templatePath = path.join(templatesDir, template.filename);
     const safeName = template.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
-    // Mandates take the next number of the register. findOneAndUpdate with $inc is atomic,
-    // so two agents generating at the same time never get the same number.
-    let number: string | undefined;
-    if (template.autoNumber) {
-      const year = new Date().getFullYear();
-      const counter = await DocumentCounter.findOneAndUpdate(
-        { _id: `MANDAT-${year}` },
-        { $inc: { sequence: 1 } },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
-      ).lean<{ sequence: number }>();
-      number = `${String(counter!.sequence).padStart(4, "0")}/${year}`;
-    }
+    // Each mandate model has an independent annual series; existing numbers remain unchanged.
+    const number = template.autoNumber ? await nextDocumentNumber(template.id, Number(todayForDocuments().slice(-4))) : undefined;
     const filename = `${number ? `${number.replace("/", "-")}_` : ""}${safeName}_${new Date().toISOString().slice(0, 10)}`;
 
     // 5. Read template file
@@ -345,7 +363,7 @@ export async function generateDocument(
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
       // Every document is signed in Oran.
-      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
+      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : variable.key === "leaseDuration" ? LEASE_DURATION : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
@@ -355,7 +373,7 @@ export async function generateDocument(
         formattedValue = String(rawValue);
       }
       // In the agency's models the value replaces a dotted blank glued to its label: add spaces around it.
-      if (variable.blank !== undefined && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
+      if (variable.blank !== undefined && !variable.optionsOnly && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
 
       // Extract the key from placeholder (e.g., {{CLIENT_NAME}} -> CLIENT_NAME)
       const key = variable.placeholder.replace(/\{\{|\}\}/g, "");
@@ -384,7 +402,7 @@ export async function generateDocument(
     const zip = new PizZip(templateContent);
     // The model keeps its own colours; only the values typed into it are printed in black.
     for (const name of Object.keys(zip.files).filter((file) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(file))) {
-      zip.file(name, blackenPlaceholders(zip.file(name)!.asText()));
+      zip.file(name, blackenPlaceholders(birthPlaceLabels(zip.file(name)!.asText(), data.clientBirthAbroad === "true" || data.clientBirthAbroad === true)));
     }
     const doc = new Docxtemplater(zip, {
       paragraphLoop: true,
@@ -415,13 +433,22 @@ export async function generateDocument(
     // 9. Keep a trace of the document, with the file, then return it.
     const listingIds = [...new Set([params.listingId, ...(params.listingIds ?? [])].filter((id): id is string => Boolean(id) && Types.ObjectId.isValid(id!)))].slice(0, 4);
     const [client, visited] = await Promise.all([
-      params.clientId ? Client.findById(params.clientId).select("firstName lastName referenceCode").lean<{ firstName?: string; lastName?: string; referenceCode?: string }>() : null,
+      Promise.resolve(selectedClient),
       listingIds.length ? Listing.find({ _id: { $in: listingIds } }).select("title referenceCode").lean<Array<{ _id: unknown; title?: string; referenceCode?: string }>>() : [],
     ]);
     // The register keeps every property, in the order they were chosen.
     const ordered = listingIds.map((id) => visited.find((item) => String(item._id) === id)).filter((item): item is NonNullable<typeof item> => Boolean(item));
     const listing = ordered[0];
     const values = Object.fromEntries(Object.entries(templateData).filter(([key, value]) => value && !template.variables.some((v) => v.placeholder === `{{${key}}}` && v.blank === value)));
+    const clientPatch = clientDetailsPatch(data);
+    const clientUpdated = Boolean(client && Object.keys(clientPatch).length);
+    if (clientUpdated) {
+      const saved = await Client.updateOne({ _id: params.clientId, ...clientScope }, { $set: clientPatch }, { runValidators: true });
+      if (!saved.matchedCount) return { success: false, error: { message: "La fiche client n’est plus accessible. Réessayez." }, status: 409 };
+      revalidatePath("/dashboard/clients");
+      revalidatePath(`/dashboard/clients/${params.clientId}`);
+    }
+    const recordedClientName = client ? [data.clientLastName || client.lastName, data.clientFirstName || client.firstName].filter(Boolean).join(" ") || data.clientFullName || client.referenceCode : undefined;
     const record = await GeneratedDocument.create({
       number,
       templateId: template.id,
@@ -429,7 +456,7 @@ export async function generateDocument(
       filename,
       file: Buffer.from(buffer),
       client: client ? params.clientId : undefined,
-      clientName: client ? [client.lastName, client.firstName].filter(Boolean).join(" ") || client.referenceCode : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
+      clientName: client ? recordedClientName : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
       listing: listing ? String(listing._id) : undefined,
       listings: ordered.map((item) => String(item._id)),
       listingLabel: ordered.length ? ordered.map((item) => [item.referenceCode, item.title].filter(Boolean).join(" · ")).join(" ; ") : undefined,
@@ -440,6 +467,7 @@ export async function generateDocument(
     const result: GenerateDocumentResult = {
       filename,
       number,
+      clientUpdated,
       documentId: String(record._id),
       docxBase64: Buffer.from(buffer).toString("base64"),
     };
