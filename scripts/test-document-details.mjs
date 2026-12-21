@@ -58,7 +58,7 @@ function values(template,abroad){
  const data={};
  for(const v of template.variables){
   if(v.type!=='text'||v.autoDate)continue;
-  data[v.key]= v.format==='birthdate'?'12-03-1990':v.format==='date'||v.format==='freedate'?'15-12-2026':v.format==='cni'?'001234567':v.format==='amount'?'20 000 000 DA':v.format==='count'?'2':v.defaultValue||'Test';
+  data[v.key]= v.format==='birthdate'?'12-03-1990':v.format==='date'||v.format==='freedate'?'15-12-2026':v.format==='cni'?'001234567':v.format==='amount'?'20 000 000 DA':v.format==='count'?'2':v.defaultValue||(v.optionsOnly?v.options[0]:'Test');
  }
  return {...data,clientFirstName:'Samira',clientLastName:'Documents',clientFullName:'Documents Samira',clientBirthPlace:abroad?'Paris':'Oran',clientCommune:abroad?'Paris':'Bir El Djir',clientWilaya:abroad?'France':'Oran',clientBirthAbroad:abroad?'true':'false',propertyDesignation:propertyDesignation('Appartement F3','90','2'),propertyNature:'Appartement F3',clientQuality:''};
 }
@@ -88,4 +88,21 @@ await test('foreign or invalid clients and read-only roles cannot update a clien
  for(const [id,expected] of [['bad',400],['000000000000000000000999',404]]){const result=await generateDocument({templateId:template.id,data:values(template,false),clientId:id});assert.equal(result.status,expected);}
  role='VIEWER';const denied=await generateDocument({templateId:template.id,data:values(template,false),clientId});assert.equal(denied.status,403);assert.equal(writes,before);
  role='AGENT';await generateDocument({templateId:template.id,data:values(template,false),clientId});assert.deepEqual(query.$or,[{assignedAgent:userId},{createdBy:userId}]);
+});
+await test('rental mandates print the rent advance, the deposit and a one-year contract',async()=>{
+ role='ADMIN';
+ const text=(result)=>new PizZip(Buffer.from(result.data.docxBase64,'base64')).file('word/document.xml').asText().replace(/<[^>]*>/g,'').replace(/[\u00a0\u202f]/g,' ');
+ for(const id of ['mandat-mise-en-location','mandat-recherche-location']){
+  const template=DOCUMENT_TEMPLATES.find(t=>t.id===id);const base=values(template,false);
+  const none=text(await generateDocument({templateId:id,data:{...base,rentAdvance:'6 mois',rentDeposit:'',leaseRenewal:'',leaseDuration:'9 ans'}}));
+  assert.match(none,/payable par : 6 mois d’avance/);assert.match(none,/ordre de : aucun/);assert.match(none,/location est de : 1 an renouvelable ou non renouvelable/);
+  const paid=text(await generateDocument({templateId:id,data:{...base,rentAdvance:'1 an',leaseRenewal:'',rentDeposit:'50 000 DA'}}));
+  assert.match(paid,/payable par : 1 an d’avance/);assert.match(paid,/ordre de : 50 000 DA/);assert.match(paid,/location est de : 1 an renouvelable ou non renouvelable/);
+  assert.equal((await generateDocument({templateId:id,data:{...base,rentAdvance:'3 mois'}})).status,400);
+  for(const leaseRenewal of ['renouvelable','non renouvelable']){
+   const chosen=text(await generateDocument({templateId:id,data:{...base,leaseRenewal}}));
+   assert.ok(chosen.includes(`location est de : 1 an ${leaseRenewal}`));assert.ok(!chosen.includes('renouvelable ou non'));
+  }
+  assert.equal((await generateDocument({templateId:id,data:{...base,leaseRenewal:'autre'}})).status,400);
+ }
 });

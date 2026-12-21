@@ -154,8 +154,11 @@ export function DocumentGenerationForm({
   // Bon de visite: the visitor is the client by default.
   if (template.id === "bon-visite" && !defaultValues.visitVisitor) defaultValues.visitVisitor = defaultValues.clientFullName ?? "";
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues });
+  // An empty form is not an error yet: the designation is checked as it changes only after a first try to generate.
+  const submitted = useRef(false);
+  submitted.current = form.formState.isSubmitted;
   const updateDesignation = useCallback((value: string) => {
-    form.setValue("propertyDesignation", value, { shouldDirty: true, shouldValidate: true });
+    form.setValue("propertyDesignation", value, { shouldDirty: true, shouldValidate: submitted.current });
   }, [form]);
   // The visitor's name follows the client's name until it is changed by hand.
   const visitorTyped = useRef(false);
@@ -430,7 +433,7 @@ export function DocumentGenerationForm({
       <FormLabel>{variable.label} <span aria-hidden className="text-destructive">*</span></FormLabel>
       <PropertyDesignationInput key={designationSeed.version} onChange={updateDesignation}
         invalid={Boolean(form.formState.errors.propertyNature || form.formState.errors[variable.key])}
-        nature={form.watch("propertyNature") ?? ""} onNatureChange={(value) => form.setValue("propertyNature", value, { shouldDirty: true })}
+        nature={form.watch("propertyNature") ?? ""} onNatureChange={(value) => form.setValue("propertyNature", value, { shouldDirty: true, shouldValidate: submitted.current })}
         area={designationSeed.area} floor={designationSeed.floor} />
       {(form.formState.errors.propertyNature?.message || form.formState.errors[variable.key]?.message) && <p className="text-sm text-destructive">{form.formState.errors.propertyNature?.message || form.formState.errors[variable.key]?.message}</p>}
     </FormItem>;
@@ -451,7 +454,7 @@ export function DocumentGenerationForm({
                 <Label htmlFor="document-birth-abroad" className="text-xs font-normal">Né(e) à l’étranger</Label>
               </div>}
             </div>
-            <FormControl>
+            {!variable.optionsOnly && <FormControl>
               {variable.format === "date" || variable.format === "birthdate" || variable.format === "freedate" ? (
                 // Typed digits only; the dashes of JJ-MM-AAAA are added on the fly. Numeric keypad on phones.
                 // What is still to type shows in light grey right after the digits, so the dashes are always there.
@@ -459,7 +462,7 @@ export function DocumentGenerationForm({
               ) : variable.format === "amount" ? (
                 // Typed in DA (digits only, spaced by thousands); the document gets "22 000 000 DA".
                 <div className="relative">
-                  <Input {...field} value={(field.value || "").replace(/\s*DA$/, "")} placeholder="Montant en DA" inputMode="numeric" autoComplete="off" className="pr-10"
+                  <Input {...field} value={(field.value || "").replace(/\s*DA$/, "")} placeholder={variable.required ? "Montant en DA" : "Aucun"} inputMode="numeric" autoComplete="off" className="pr-10"
                     onChange={(event) => { const digits = event.target.value.replace(/\D/g, "").slice(0, 13); field.onChange(digits ? formatAmount(Number(digits)) : ""); }} />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">DA</span>
                 </div>
@@ -473,12 +476,12 @@ export function DocumentGenerationForm({
                 <Input placeholder={label} {...field} value={field.value || ""}
                   onChange={(event) => { if (variable.key === "visitVisitor") visitorTyped.current = true; field.onChange(event); }} />
               )}
-            </FormControl>
+            </FormControl>}
             {!!variable.options?.length && (
-              <div className="flex flex-wrap gap-1.5">
+              <div role="group" aria-label={label} className={`flex flex-wrap gap-1.5 rounded-md ${variable.optionsOnly && form.formState.errors[variable.key] ? "p-1 ring-1 ring-destructive" : ""}`}>
                 {variable.options.map((option) => (
-                  <Button key={option} type="button" size="sm" variant={field.value === option ? "default" : "secondary"} className="h-7 px-2 text-xs"
-                    onClick={() => field.onChange(option)}>{option}</Button>
+                  <Button key={option} type="button" size="sm" aria-pressed={field.value === option} variant={field.value === option ? "default" : "secondary"} className="h-7 px-2 text-xs"
+                    onClick={() => field.onChange(variable.optionsOnly && !variable.required && field.value === option ? "" : option)}>{option}</Button>
                 ))}
               </div>
             )}
@@ -566,7 +569,7 @@ export function DocumentGenerationForm({
               {documentFields.length > 0 && (
                 <section aria-labelledby="doc-document" className="rounded-lg border p-4">
                   <h3 id="doc-document" className="mb-4 flex items-center gap-2 text-sm font-semibold">
-                    <FileText className="h-4 w-4" /> Document
+                    <FileText className="h-4 w-4" /> {documentFields.some((v) => v.key === "rentAdvance") ? "Conditions de location" : "Document"}
                   </h3>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     {documentFields.map(renderField)}

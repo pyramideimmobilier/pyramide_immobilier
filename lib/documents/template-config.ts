@@ -24,6 +24,8 @@ export interface TemplateVariable {
   format?: "date" | "birthdate" | "freedate" | "cni" | "amount" | "count";
   /** Usual answers offered while typing; any other text is accepted. */
   options?: string[];
+  /** Only the listed options are accepted: shown as buttons, nothing is typed. */
+  optionsOnly?: boolean;
   /** Today's date (JJ-MM-AAAA) as the starting value; it can be changed. */
   todayDefault?: boolean;
 }

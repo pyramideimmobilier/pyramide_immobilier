@@ -4,15 +4,26 @@ import type { DocumentTemplate, TemplateVariable } from "./template-config";
 
 // Dates are typed JJ-MM-AAAA; identity card numbers are numeric.
 // Prices are typed in DA; the form shows the same amount in centimes below the field.
-const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate", propertyKeysDate: "freedate", propertyKeysCount: "count", paymentAmount: "amount", paymentDate: "date" };
+const FORMATS: Record<string, TemplateVariable["format"]> = { clientBirthDate: "birthdate", clientIdDate: "date", clientIdNumber: "cni", propertyPrice: "amount", propertyPriceMin: "amount", propertyFreeDate: "freedate", propertyKeysDate: "freedate", propertyKeysCount: "count", paymentAmount: "amount", paymentDate: "date", rentDeposit: "amount" };
 // Every document is signed in Oran; mandates always run for 3 months (not asked in the form).
 const DEFAULTS: Record<string, string> = { signPlace: "Oran", mandateDuration: "3 mois" };
 export const SIGN_PLACE = "Oran";
 export const MANDATE_DURATION = "3 mois";
+// The rental contract itself always runs for one year (not asked in the form).
+export const LEASE_DURATION = "1 an";
 
 const field = (key: string, placeholder: string, label: string, blank: string, extra: Partial<TemplateVariable> = {}): TemplateVariable =>
   ({ key, placeholder: `{{${placeholder}}}`, label, type: "text", required: !extra.hidden && !extra.autoDate, blank, ...extra,
     ...(FORMATS[key] ? { format: FORMATS[key] } : {}), ...(DEFAULTS[key] !== undefined ? { defaultValue: DEFAULTS[key] } : {}) });
+
+// Special clauses of both rental mandates. Without an amount, the deposit is printed as "aucun".
+const RENTAL_TERMS: TemplateVariable[] = [
+  field("rentAdvance", "RENT_ADVANCE", "Loyer payable d’avance", "", { section: "document", blank: undefined, options: ["6 mois", "1 an"], optionsOnly: true }),
+  field("rentDeposit", "RENT_DEPOSIT", "Cautionnement", " aucun", { section: "document", required: false }),
+  field("leaseDuration", "LEASE_DURATION", "Durée du contrat de location", "", { section: "document", blank: undefined, hidden: true, defaultValue: LEASE_DURATION }),
+  // Optional: without a choice the model's own wording is printed.
+  field("leaseRenewal", "LEASE_RENEWAL", "Contrat d’1 an", "renouvelable ou non renouvelable", { section: "document", required: false, options: ["renouvelable", "non renouvelable"], optionsOnly: true }),
+];
 
 const MODELS: DocumentTemplate[] = [
   {
@@ -66,7 +77,7 @@ const MODELS: DocumentTemplate[] = [
       field("propertyPrice", "PRICE", "Prix de la vente", "........................................................."),
       field("propertyPriceMin", "PRICE_MIN", "Prix minimal", ".................................................................."),
       // "Jouissance : … les biens vendus seront libres le ……/……/…… de toute occupation"
-      field("propertyFreeDate", "FREE_DATE", "Libre de toute occupation le", "......./......../........."),
+      field("propertyFreeDate", "FREE_DATE", "Libre de toute occupation le", "......./......../.........", { todayDefault: true }),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
       field("signPlace", "SIGN_PLACE", "Fait à", "...............................", { hidden: true }),
       field("signDate", "SIGN_DATE", "Le (date)", ".................................", { autoDate: true, hidden: true }),
@@ -94,6 +105,7 @@ const MODELS: DocumentTemplate[] = [
       field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
       field("propertyPrice", "PRICE", "Loyer mensuel demandé", "..............................................."),
+      ...RENTAL_TERMS,
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
       field("signPlace", "SIGN_PLACE", "Fait à", "..............................", { hidden: true }),
       field("signDate", "SIGN_DATE", "Le (date)", "..................................", { autoDate: true, hidden: true }),
@@ -119,6 +131,7 @@ const MODELS: DocumentTemplate[] = [
       field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
       field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
+      ...RENTAL_TERMS,
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),
       field("signPlace", "SIGN_PLACE", "Fait à", "", { hidden: true }),
       field("signDate", "SIGN_DATE", "Le (date)", "", { autoDate: true, hidden: true }),

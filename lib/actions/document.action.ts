@@ -8,7 +8,7 @@ import dbConnect from "@/lib/mongoose";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
-import { MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
+import { LEASE_DURATION, MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
 import { amountInWords } from "../documents/amount-words";
 import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
@@ -339,6 +339,8 @@ export async function generateDocument(
       .map((variable) => variable.format && typeof data[variable.key] === "string" ? formatError(variable.format, data[variable.key] as string) : null)
       .find(Boolean);
     if (badFormat) return { success: false, error: { message: badFormat }, status: 400 };
+    const badChoice = template.variables.find((variable) => variable.optionsOnly && (variable.required || data[variable.key]) && !variable.options?.includes(String(data[variable.key] ?? "")));
+    if (badChoice) return { success: false, error: { message: `Choix invalide : ${badChoice.label}` }, status: 400 };
 
     // 3. Locate the model
     const templatesDir = path.join(process.cwd(), "public", "templates");
@@ -361,7 +363,7 @@ export async function generateDocument(
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
       // Every document is signed in Oran.
-      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : data[variable.key];
+      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : variable.key === "leaseDuration" ? LEASE_DURATION : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
@@ -371,7 +373,7 @@ export async function generateDocument(
         formattedValue = String(rawValue);
       }
       // In the agency's models the value replaces a dotted blank glued to its label: add spaces around it.
-      if (variable.blank !== undefined && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
+      if (variable.blank !== undefined && !variable.optionsOnly && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
 
       // Extract the key from placeholder (e.g., {{CLIENT_NAME}} -> CLIENT_NAME)
       const key = variable.placeholder.replace(/\{\{|\}\}/g, "");
