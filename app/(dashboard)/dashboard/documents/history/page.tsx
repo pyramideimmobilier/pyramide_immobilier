@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DocumentRegister } from "@/components/documents/DocumentRegister";
+import { CleanupNotice } from "@/components/documents/CleanupNotice";
+import { fetchCleanup } from "@/lib/actions/document-cleanup.action";
 import { fetchGeneratedDocuments } from "@/lib/actions/document.action";
 import { DOCUMENT_TEMPLATES } from "@/lib/documents/template-config";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
@@ -15,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function DocumentHistoryPage() {
   const { data: user } = await getUserBySessionEmail();
   if (!canSeeDocumentRegister(user?.role)) redirect("/dashboard/documents/mes-documents");
-  const result = await fetchGeneratedDocuments();
+  const [result, cleanup] = await Promise.all([fetchGeneratedDocuments(), fetchCleanup().catch(() => [])]);
   const rows = result.success ? result.data ?? [] : [];
   const folders = DOCUMENT_TEMPLATES.map((template) => ({ id: template.id, name: template.name }));
 
@@ -32,6 +34,8 @@ export default async function DocumentHistoryPage() {
       </div>
 
       {!result.success && <p role="alert" className="text-sm text-destructive">{result.error?.message ?? "Impossible de charger le registre."}</p>}
+
+      <CleanupNotice documents={cleanup} />
 
       <DocumentRegister rows={rows} folders={folders} />
     </div>
