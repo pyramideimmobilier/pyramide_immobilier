@@ -1,19 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useDropzone } from "react-dropzone";
-import { ArrowLeft, ArrowRight, CircleCheck, FileUp, Loader2, Plus, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, Crop, FileUp, Loader2, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { docxPages } from "@/lib/documents/print-docx";
 import { finalPdf, readSignedPages, SignedPageError, toA4 } from "@/lib/documents/signed-pages";
+import type { Corners } from "@/lib/documents/photo-scan";
 import type { GeneratedDocumentRow } from "@/lib/actions/document.action";
+
+// Only needed for a photo: a PDF from the printer is already clean.
+const PhotoCorners = dynamic(() => import("./PhotoCorners").then((module) => module.PhotoCorners), { ssr: false });
 
 const ACCEPT = { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"], "image/heic": [".heic"], "image/heif": [".heif"], "application/pdf": [".pdf"] };
 /** One signed page: as read, the quarter turns asked, and what it gives on an A4 sheet. */
-type Scan = { key: number; page: HTMLCanvasElement; turns: number; image: string };
-type Step = "choose" | "preparing" | "check" | "saving" | "done";
+type Scan = { key: number; page: HTMLCanvasElement; turns: number; image: string; photo?: HTMLCanvasElement; corners?: Corners };
+type Step = "choose" | "preparing" | "corners" | "check" | "saving" | "done";
 
 async function loadPages(id: string) {
   const response = await fetch(`/api/documents/${id}`);
@@ -29,6 +34,8 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
   const [error, setError] = useState("");
   const [original, setOriginal] = useState<string[]>([]);
   const [scans, setScans] = useState<Scan[]>([]);
+  /** Photos whose corners are still to be checked, one after another, and how many there were. */
+  const [queue, setQueue] = useState<{ keys: number[]; total: number }>({ keys: [], total: 0 });
   const nextKey = useRef(0);
   const signedPage = useRef<HTMLElement>(null);
 
@@ -46,6 +53,14 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Shows the corners of these photos, then the final document. */
+  const adjust = (keys: number[]) => {
+    setError("");
+    setQueue({ keys, total: keys.length });
+    setStep(keys.length ? "corners" : "check");
+  };
+  const adjusted = scans.find((scan) => scan.key === queue.keys[0]);
+
   /** Adds the pages chosen after those already there. */
   const choose = async (files: File[]) => {
     const before = step === "check" ? scans : [];
@@ -56,8 +71,9 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
       version.current = loaded;
       const read = await readSignedPages(files, documentPages.length - before.length, documentPages.length);
       setOriginal(documentPages);
-      setScans([...before, ...read.map((page) => ({ key: nextKey.current++, page, turns: 0, image: toA4(page, 0) }))]);
-      setStep("check");
+      const added = read.map(({ page, photo }): Scan => ({ key: nextKey.current++, page, turns: 0, ...(photo ? { photo: page, image: "" } : { image: toA4(page, 0) }) }));
+      setScans([...before, ...added]);
+      adjust(added.filter((scan) => scan.photo).map((scan) => scan.key));
     } catch (reason) {
       setError(reason instanceof SignedPageError ? reason.message : "Le document n’a pas pu être préparé. Réessayez.");
       setStep(before.length ? "check" : "choose");
@@ -104,6 +120,7 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
     if (step === "check") signedPage.current?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [step]);
 
+  const position = queue.total - queue.keys.length + 1;
   const subject = [row.templateName, row.number && `N° ${row.number}`].filter(Boolean).join(" ");
   const kept = original.slice(0, room);
   const busy = step === "saving";
@@ -114,7 +131,7 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
         <DialogHeader className="pr-6 text-left">
           <DialogTitle className="leading-snug">{subject}</DialogTitle>
           <DialogDescription>
-            {step === "check" || busy ? "Vérifiez le document final, puis enregistrez." : step === "done" ? row.clientName : replacing ? (everyPage ? "Les nouvelles pages remplaceront celles déjà ajoutées." : "La nouvelle page remplacera celle déjà ajoutée.") : row.clientName || "Ajoutez la page signée et cachetée."}
+            {step === "corners" ? `${queue.total > 1 ? `Photo ${position} sur ${queue.total}. ` : ""}Vérifiez les 4 coins de la feuille.` : step === "check" || busy ? "Vérifiez le document final, puis enregistrez." : step === "done" ? row.clientName : replacing ? (everyPage ? "Les nouvelles pages remplaceront celles déjà ajoutées." : "La nouvelle page remplacera celle déjà ajoutée.") : row.clientName || "Ajoutez la page signée et cachetée."}
           </DialogDescription>
         </DialogHeader>
 
@@ -134,6 +151,15 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
             </span>
             <span className="text-sm text-muted-foreground">{everyPage ? "Photos ou PDF" : "Photo ou PDF"}</span>
           </div>
+        )}
+
+        {step === "corners" && adjusted?.photo && (
+          <PhotoCorners key={adjusted.key} photo={adjusted.photo} corners={adjusted.corners} onDone={(result) => {
+            setScans((all) => all.map((scan) => scan.key === adjusted.key ? { ...scan, ...result, corners: result.corners, turns: 0, image: toA4(result.page, 0) } : scan));
+            const keys = queue.keys.slice(1);
+            setQueue({ ...queue, keys });
+            if (!keys.length) setStep("check");
+          }} />
         )}
 
         {step === "preparing" && (
@@ -165,6 +191,7 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
                       {scans.length > 1 && <PageButton label={`Avancer la page ${number}`} disabled={busy || index === 0} onClick={() => move(index, -1)}><ArrowLeft /></PageButton>}
                       <span className="whitespace-nowrap px-1">Page {number} · signée</span>
                       {scans.length > 1 && <PageButton label={`Reculer la page ${number}`} disabled={busy || index === scans.length - 1} onClick={() => move(index, 1)}><ArrowRight /></PageButton>}
+                      {scan.photo && <PageButton label={`Ajuster les coins de la page ${number}`} disabled={busy} onClick={() => adjust([scan.key])}><Crop /></PageButton>}
                       <PageButton label={`Tourner la page ${number}`} disabled={busy} onClick={() => turn(scan.key)}><RotateCw /></PageButton>
                       {scans.length > 1 && <PageButton label={`Retirer la page ${number}`} disabled={busy} onClick={() => { setError(""); setScans((all) => all.filter((item) => item.key !== scan.key)); }}><X /></PageButton>}
                     </figcaption>

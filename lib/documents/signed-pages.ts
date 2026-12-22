@@ -38,22 +38,29 @@ async function openImage(source: Blob | string) {
   }
 }
 
+/** One page chosen. A photo still has to be cleaned; a page of a PDF is already a scan. */
+export type ReadPage = { page: HTMLCanvasElement; photo: boolean };
+
+/** Longest side kept of a photo: the sheet fills only a part of it, and must stay sharp once cut out. */
+const PHOTO_SIZE = 3600;
+
 async function readPhoto(file: File) {
-  let image: HTMLImageElement;
+  let image: HTMLImageElement | ImageBitmap;
   try {
     // The browser turns the photo the way the phone was held. Safari also opens HEIC by itself.
     image = await openImage(file);
   } catch {
     try {
-      const { default: heic2any } = await import("heic2any");
-      const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
-      image = await openImage(Array.isArray(converted) ? converted[0] : converted);
+      // Reads the photos of recent iPhones too. Loaded only when the browser cannot open HEIC by itself.
+      const { heicTo } = await import("heic-to/next");
+      image = await heicTo({ blob: file, type: "bitmap" });
     } catch {
       throw new SignedPageError(UNREADABLE);
     }
   }
-  const scale = Math.min(1, PAGE_HEIGHT / Math.max(image.naturalWidth, image.naturalHeight));
-  const { canvas, context } = newCanvas(image.naturalWidth * scale, image.naturalHeight * scale);
+  const [width, height] = "naturalWidth" in image ? [image.naturalWidth, image.naturalHeight] : [image.width, image.height];
+  const scale = Math.min(1, PHOTO_SIZE / Math.max(width, height));
+  const { canvas, context } = newCanvas(width * scale, height * scale);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
@@ -91,8 +98,8 @@ async function renderPdf(file: Blob, checkCount?: (count: number) => void) {
 }
 
 /** The pages of the photos or PDF chosen, in order. `room`: how many pages can still be added to this document. */
-export async function readSignedPages(files: File[], room: number, documentPages: number): Promise<HTMLCanvasElement[]> {
-  const pages: HTMLCanvasElement[] = [];
+export async function readSignedPages(files: File[], room: number, documentPages: number): Promise<ReadPage[]> {
+  const pages: ReadPage[] = [];
   const checkCount = (count: number) => {
     if (pages.length + count <= room) return;
     throw new SignedPageError(room < documentPages
@@ -104,16 +111,25 @@ export async function readSignedPages(files: File[], room: number, documentPages
     if (file.size > MAX_SCAN_BYTES) throw new SignedPageError("Ce fichier est trop lourd. Prenez une photo ou choisissez seulement la page signée.");
     if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
       try {
-        pages.push(...await renderPdf(file, checkCount));
+        pages.push(...(await renderPdf(file, checkCount)).map((page) => ({ page, photo: false })));
       } catch (error) {
         throw error instanceof SignedPageError ? error : new SignedPageError(UNREADABLE);
       }
     } else {
       checkCount(1);
-      pages.push(await readPhoto(file));
+      pages.push({ page: await readPhoto(file), photo: true });
     }
   }
   return pages;
+}
+
+/** The photo turned a quarter to the right. */
+export function turned(photo: HTMLCanvasElement) {
+  const { canvas, context } = newCanvas(photo.height, photo.width);
+  context.translate(canvas.width, 0);
+  context.rotate(Math.PI / 2);
+  context.drawImage(photo, 0, 0);
+  return canvas;
 }
 
 /** One signed page on a white A4 sheet, upright and never stretched. `turns`: quarter turns asked by the person. */
