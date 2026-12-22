@@ -75,7 +75,7 @@ const MODELS: DocumentTemplate[] = [
       field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "...................................................................................................................................................................................................."),
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "...................................................................................................................................."),
       field("propertyPrice", "PRICE", "Prix de la vente", "........................................................."),
-      field("propertyPriceMin", "PRICE_MIN", "Prix minimal", ".................................................................."),
+      field("propertyPriceMin", "PRICE_MIN", "Prix minimal", "..................................................................", { required: false }),
       // "Jouissance : … les biens vendus seront libres le ……/……/…… de toute occupation"
       field("propertyFreeDate", "FREE_DATE", "Libre de toute occupation le", "......./......../.........", { todayDefault: true }),
       field("mandateDuration", "MANDATE_DURATION", "Durée du mandat", ".................", { hidden: true }),

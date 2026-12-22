@@ -462,7 +462,7 @@ export function DocumentGenerationForm({
               ) : variable.format === "amount" ? (
                 // Typed in DA (digits only, spaced by thousands); the document gets "22 000 000 DA".
                 <div className="relative">
-                  <Input {...field} value={(field.value || "").replace(/\s*DA$/, "")} placeholder={variable.required ? "Montant en DA" : "Aucun"} inputMode="numeric" autoComplete="off" className="pr-10"
+                  <Input {...field} value={(field.value || "").replace(/\s*DA$/, "")} placeholder={variable.key === "rentDeposit" ? "Aucun" : "Montant en DA"} inputMode="numeric" autoComplete="off" className="pr-10"
                     onChange={(event) => { const digits = event.target.value.replace(/\D/g, "").slice(0, 13); field.onChange(digits ? formatAmount(Number(digits)) : ""); }} />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">DA</span>
                 </div>

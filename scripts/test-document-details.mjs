@@ -89,6 +89,16 @@ await test('foreign or invalid clients and read-only roles cannot update a clien
  role='VIEWER';const denied=await generateDocument({templateId:template.id,data:values(template,false),clientId});assert.equal(denied.status,403);assert.equal(writes,before);
  role='AGENT';await generateDocument({templateId:template.id,data:values(template,false),clientId});assert.deepEqual(query.$or,[{assignedAgent:userId},{createdBy:userId}]);
 });
+await test('the minimum price of a sale mandate is optional: dotted line when empty, amount when filled',async()=>{
+ role='ADMIN';const template=DOCUMENT_TEMPLATES.find(t=>t.id==='mandat-vente');const base=values(template,false);
+ const minimum=template.variables.find(v=>v.key==='propertyPriceMin');assert.equal(minimum.required,false);
+ const text=(result)=>new PizZip(Buffer.from(result.data.docxBase64,'base64')).file('word/document.xml').asText().replace(/<[^>]*>/g,'');
+ const empty=await generateDocument({templateId:template.id,data:{...base,propertyPriceMin:''}});
+ assert.equal(empty.success,true);assert.match(text(empty),new RegExp(`minimal\\s*\\.{${minimum.blank.length}}`));assert.equal(record.values.PRICE_MIN,undefined);
+ const filled=await generateDocument({templateId:template.id,data:{...base,propertyPriceMin:'19 000 000 DA'}});
+ assert.match(text(filled),/minimal\s*19 000 000 DA/);
+ assert.equal((await generateDocument({templateId:template.id,data:{...base,propertyPrice:''}})).status,400);
+});
 await test('rental mandates print the rent advance, the deposit and a one-year contract',async()=>{
  role='ADMIN';
  const text=(result)=>new PizZip(Buffer.from(result.data.docxBase64,'base64')).file('word/document.xml').asText().replace(/<[^>]*>/g,'').replace(/[\u00a0\u202f]/g,' ');
