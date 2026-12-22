@@ -17,6 +17,11 @@ export interface IGeneratedDocument {
   createdBy: Types.ObjectId;
   createdByName?: string;
   values: Record<string, string>;
+  /** The whole document as a PDF, its last page signed and stamped; the original file stays unchanged. */
+  signedFile?: Buffer;
+  signedAt?: Date;
+  signedBy?: Types.ObjectId;
+  signedByName?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,6 +41,10 @@ const generatedDocumentSchema = new Schema<IGeneratedDocument>(
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     createdByName: String,
     values: { type: Schema.Types.Mixed, default: {} },
+    signedFile: { type: Buffer, select: false },
+    signedAt: Date,
+    signedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    signedByName: String,
   },
   { timestamps: true },
 );

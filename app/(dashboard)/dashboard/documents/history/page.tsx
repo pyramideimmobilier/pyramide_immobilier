@@ -11,23 +11,23 @@ import { canSeeDocumentRegister } from "@/constants/values";
 export const metadata = { title: "Registre des documents | Pyramide" };
 export const dynamic = "force-dynamic";
 
-// The register is the gérant's: other roles go back to the documents page.
+// The register is the gérant's: other roles get their own documents.
 export default async function DocumentHistoryPage() {
   const { data: user } = await getUserBySessionEmail();
-  if (!canSeeDocumentRegister(user?.role)) redirect("/dashboard/documents");
+  if (!canSeeDocumentRegister(user?.role)) redirect("/dashboard/documents/mes-documents");
   const result = await fetchGeneratedDocuments();
   const rows = result.success ? result.data ?? [] : [];
   const folders = DOCUMENT_TEMPLATES.map((template) => ({ id: template.id, name: template.name }));
 
   return (
     <div className="container mx-auto space-y-6 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="sr-only">Registre</h1>
-        <Button asChild variant="ghost">
-          <Link href="/dashboard/documents"><ArrowLeft className="mr-2 size-4" />Retour</Link>
+        <Button asChild variant="ghost" className="max-sm:px-1!">
+          <Link href="/dashboard/documents"><ArrowLeft className="size-4" />Retour</Link>
         </Button>
-        <Button asChild>
-          <Link href="/dashboard/documents"><Plus className="mr-2 size-4" />Ajouter un mandat</Link>
+        <Button asChild className="max-sm:px-3!">
+          <Link href="/dashboard/documents"><Plus className="size-4" />Ajouter un mandat</Link>
         </Button>
       </div>
 

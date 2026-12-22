@@ -2,6 +2,13 @@
 
 import { dropEmptySections, joinSections, placeAnchors, placeBoxes, prepareDocxForPreview, separateFloats } from "./docx-layout";
 
+// The agency's models are written in Arial and Times New Roman. A device without them (Android phones) gets
+// fonts with exactly the same widths, so the lines and the pages are cut at the same place everywhere:
+// the signed last page added from a phone must follow the pages printed at the office.
+const MODEL_FONTS = [["Arial", "ArialMT", "arimo"], ["Times New Roman", "TimesNewRomanPSMT", "tinos"]].flatMap(([family, postscript, file]) =>
+  [[400, "normal", ""], [700, "normal", "Bold"], [400, "italic", "Italic"], [700, "italic", "Bold Italic"]].map(([weight, style, suffix]) =>
+    `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:local("${`${family} ${suffix}`.trim()}"),local("${suffix ? postscript.replace("MT", `-${String(suffix).replace(" ", "")}MT`) : postscript}"),url("/fonts/documents/${file}-latin-${weight}-${style}.woff2") format("woff2")}`)).join("");
+
 // Lays a .docx out with docx-preview inside an off-screen frame, page by page, as Word would.
 // The same layout is used to print the document and to export it as a PDF, so both match.
 async function renderDocx(file: Blob) {
@@ -29,7 +36,7 @@ async function renderDocx(file: Blob) {
   });
   // docx-preview empties <head> while rendering: add the page styles afterwards.
   const style = doc.createElement("style");
-  style.textContent = "@page{margin:0}body{margin:0;background:#fff}.docx-wrapper{background:#fff!important;padding:0!important}.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important}";
+  style.textContent = MODEL_FONTS + "@page{margin:0}body{margin:0;background:#fff}.docx-wrapper{background:#fff!important;padding:0!important}.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important}";
   doc.head.appendChild(style);
   // Let images and fonts load before printing or capturing.
   await Promise.all(Array.from(doc.images).map((image) => image.complete ? null : new Promise((resolve) => { image.onload = image.onerror = resolve; })));
@@ -47,7 +54,11 @@ async function renderDocx(file: Blob) {
 // Prints a .docx: the same A4 pages as the PDF, one per sheet. Printing the laid-out HTML let the
 // browser cut its pages anywhere (through a frame or a heading), and its "Save as PDF" kept those cuts.
 export async function printDocx(file: Blob) {
-  const pages = await docxPages(file);
+  await printPages(await docxPages(file));
+}
+
+/** Prints A4 pages given as images, one per sheet. */
+export async function printPages(pages: string[]) {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
@@ -75,7 +86,12 @@ export async function printDocx(file: Blob) {
 // docx-preview does not paginate, so a long page is cut into A4 pages between two lines of text,
 // never through a box. Each page is captured at twice its size so the text stays sharp when printed.
 export async function docxToPdf(file: Blob): Promise<Blob> {
-  const [{ jsPDF }, pages] = await Promise.all([import("jspdf"), docxPages(file)]);
+  return pagesToPdf(await docxPages(file));
+}
+
+/** Puts A4 pages given as JPEG images into one PDF. */
+export async function pagesToPdf(pages: string[]): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
   pages.forEach((page, index) => {
     if (index) pdf.addPage("a4", "portrait");
@@ -85,7 +101,7 @@ export async function docxToPdf(file: Blob): Promise<Blob> {
 }
 
 // The document's A4 pages, as images (JPEG data URLs), for the PDF and for printing.
-async function docxPages(file: Blob): Promise<string[]> {
+export async function docxPages(file: Blob): Promise<string[]> {
   const { default: html2canvas } = await import("html2canvas");
   const frame = await renderDocx(file);
   try {

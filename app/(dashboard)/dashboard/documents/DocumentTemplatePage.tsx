@@ -53,11 +53,9 @@ export default function DocumentTemplatesPage({ canSeeRegister }: { canSeeRegist
             </button>
           ))}
         </div>
-        {canSeeRegister && (
-          <Button asChild variant="outline">
-            <Link href="/dashboard/documents/history"><History className="mr-2 h-4 w-4" />Registre</Link>
-          </Button>
-        )}
+        <Button asChild variant="outline">
+          <Link href={canSeeRegister ? "/dashboard/documents/history" : "/dashboard/documents/mes-documents"}><History className="mr-2 h-4 w-4" />{canSeeRegister ? "Registre" : "Mes documents"}</Link>
+        </Button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -81,7 +79,7 @@ export default function DocumentTemplatesPage({ canSeeRegister }: { canSeeRegist
       </div>
 
       {selectedTemplate && (
-        <DocumentGenerationForm key={selectedTemplate.id} template={selectedTemplate} open={dialogOpen} onOpenChange={setDialogOpen}
+        <DocumentGenerationForm key={selectedTemplate.id} template={selectedTemplate} open={dialogOpen} onOpenChange={setDialogOpen} canSeeRegister={canSeeRegister}
           initialClientId={selectedTemplate.id === searchParams.get("modele") ? preset.clientId : undefined}
           initialListingId={selectedTemplate.id === searchParams.get("modele") ? preset.listingId : undefined}
           visitId={selectedTemplate.id === searchParams.get("modele") ? searchParams.get("visite") ?? undefined : undefined} />

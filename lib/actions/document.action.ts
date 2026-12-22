@@ -17,8 +17,8 @@ import { nextDocumentNumber } from "@/lib/documents/numbering";
 import { hasPermission } from "@/lib/roleCheck";
 import { isElevatedRole } from "@/constants/values";
 import { Client, GeneratedDocument, Listing, Visit } from "@/models";
-import { isMandate, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
-import { canSeeDocumentRegister } from "@/constants/values";
+import { isMandate, MANDATE_TEMPLATE_IDS, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
+import { documentScope } from "@/lib/documents/signed";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
 
@@ -493,31 +493,36 @@ export interface GeneratedDocumentRow {
   listingLabel?: string;
   createdByName?: string;
   createdAt: string;
+  /** When the signed and stamped version was added, and by whom; empty while it is missing. */
+  signedAt?: string;
+  signedByName?: string;
   /** Mandates only: « Expire le 12-03-2027 », and how close it is (the newest mandate of a property renews the older). */
   mandateEnd?: { label: string; state: MandateState | "renewed" };
 }
 
 /**
- * Register of generated documents: managers see every document, other users their own.
+ * Register of generated documents: the gérant sees every document, the other users only their own.
  */
 export async function fetchGeneratedDocuments(filters: { templateId?: string; search?: string } = {}): Promise<ActionResponse<GeneratedDocumentRow[]>> {
   try {
     const user = await getUserBySessionEmail();
     if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
-    if (!canSeeDocumentRegister(user.data.role)) return { success: false, error: { message: "Le registre est réservé au gérant." }, status: 403 };
     await dbConnect();
     const search = filters.search?.trim();
     const rows = await GeneratedDocument.find({
+      ...documentScope(user.data),
       ...(filters.templateId ? { templateId: filters.templateId } : {}),
       ...(search ? { $or: ["number", "values.MANDATE_NUMBER", "clientName", "templateName", "listingLabel", "createdByName"].map((field) => ({ [field]: new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") })) } : {}),
-    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; listing?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date; values?: Record<string, string> }>>();
-    // Newest first: the first mandate met for a property (or client) is the one running, the older ones were renewed.
-    const running = new Set<string>();
+    }).sort({ createdAt: -1 }).limit(2000).lean<Array<{ _id: unknown; number?: string; templateId: string; templateName: string; client?: unknown; listing?: unknown; clientName?: string; listingLabel?: string; createdByName?: string; createdAt: Date; signedAt?: Date; signedByName?: string; values?: Record<string, string> }>>();
+    // The newest mandate of a property (or client) is the one running, the older ones were renewed.
+    // Looked up among every mandate: a colleague may have issued the renewal.
+    const mandates = await GeneratedDocument.find({ templateId: { $in: MANDATE_TEMPLATE_IDS } })
+      .select("templateId listing client").sort({ createdAt: -1 }).lean<Array<{ _id: unknown; templateId: string; listing?: unknown; client?: unknown }>>();
+    const running = new Map<string, string>();
+    for (const mandate of mandates) if (!running.has(mandateRenewalKey(mandate))) running.set(mandateRenewalKey(mandate), String(mandate._id));
     const mandateEnd = (row: (typeof rows)[number]): GeneratedDocumentRow["mandateEnd"] => {
       if (!isMandate(row.templateId)) return undefined;
-      const key = mandateRenewalKey(row);
-      if (running.has(key)) return { label: "Renouvelé", state: "renewed" };
-      running.add(key);
+      if (running.get(mandateRenewalKey(row)) !== String(row._id)) return { label: "Renouvelé", state: "renewed" };
       const term = mandateTerm(row);
       return { label: mandateEndLabel(term), state: term.state };
     };
@@ -529,6 +534,7 @@ export async function fetchGeneratedDocuments(filters: { templateId?: string; se
         id: String(row._id), number: row.number ?? row.values?.MANDATE_NUMBER, templateId: row.templateId, templateName: row.templateName,
         clientId: row.client ? String(row.client) : undefined, clientName: row.clientName,
         listingLabel: row.listingLabel, createdByName: row.createdByName, createdAt: row.createdAt.toISOString(),
+        signedAt: row.signedAt?.toISOString(), signedByName: row.signedByName,
       })),
     };
   } catch (error) {

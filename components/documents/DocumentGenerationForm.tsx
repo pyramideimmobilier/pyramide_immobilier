@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -49,6 +50,8 @@ type FormValues = Record<string, string>;
 interface DocumentGenerationFormProps {
   template: DocumentTemplate;
   open: boolean;
+  /** The gérant finds the document in the register, the others in their own documents. */
+  canSeeRegister?: boolean;
   onOpenChange: (open: boolean) => void;
   prefillData?: Record<string, string>;
   /** Client and property chosen in advance (link prepared by the AI assistant). */
@@ -107,6 +110,7 @@ const inCentimes = (value?: string) => {
 export function DocumentGenerationForm({
   template,
   open,
+  canSeeRegister = false,
   onOpenChange,
   prefillData = {},
   initialClientId,
@@ -594,7 +598,8 @@ export function DocumentGenerationForm({
               <FileText className="h-16 w-16 text-green-600 mx-auto" />
               <h3 className="text-lg font-semibold">Document généré avec succès</h3>
               {generatedDoc.number && <p className="text-base font-semibold">Mandat N° {generatedDoc.number}</p>}
-              <p className="text-sm text-muted-foreground">Il est enregistré dans le registre des documents.</p>
+              <p className="text-sm text-muted-foreground">Une fois signé et cacheté, ajoutez sa dernière page dans{" "}
+                <Link className="font-medium text-foreground underline underline-offset-4" href={canSeeRegister ? "/dashboard/documents/history" : "/dashboard/documents/mes-documents"}>{canSeeRegister ? "le registre" : "vos documents"}</Link>.</p>
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row">

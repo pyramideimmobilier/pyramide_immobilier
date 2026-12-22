@@ -2,24 +2,44 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Download, FileText, FolderOpen, Loader2, Printer, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CircleCheck, Clock, Download, ExternalLink, FolderOpen, Loader2, MoreHorizontal, Pencil, Printer, Search } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { SignedPageDialog } from "@/components/documents/SignedPageDialog";
 import { cn } from "@/lib/utils";
-import { docxToPdf, downloadBlob, printDocx } from "@/lib/documents/print-docx";
+import { docxPages, downloadBlob, pagesToPdf, printPages } from "@/lib/documents/print-docx";
+import { pdfPages } from "@/lib/documents/signed-pages";
 import type { GeneratedDocumentRow } from "@/lib/actions/document.action";
 
 type Folder = { id: string; name: string };
+type Status = "all" | "missing" | "signed";
 
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Africa/Algiers" });
-const normalize = (value?: string) => (value ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const normalize = (value?: string) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const signedUrl = (row: GeneratedDocumentRow) => `/api/documents/${row.id}?version=signee`;
 
-export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow[]; folders: Folder[] }) {
+function SignedBadge({ row }: { row: GeneratedDocumentRow }) {
+  if (!row.signedAt) {
+    return <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"><Clock aria-hidden />Version signée manquante</Badge>;
+  }
+  return (
+    <Badge variant="outline" title={`Ajouté le ${dateFormat.format(new Date(row.signedAt))}${row.signedByName ? ` par ${row.signedByName}` : ""}`}
+      className="border-green-300 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300"><CircleCheck aria-hidden />Signé et cacheté</Badge>
+  );
+}
+
+/** The register of the gérant (every document), or a user's own documents (`own`). */
+export function DocumentRegister({ rows, folders, own = false }: { rows: GeneratedDocumentRow[]; folders: Folder[]; own?: boolean }) {
+  const router = useRouter();
   const [active, setActive] = useState("all");
+  const [status, setStatus] = useState<Status>("all");
   const [query, setQuery] = useState("");
-  const [printing, setPrinting] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<GeneratedDocumentRow | null>(null);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -27,50 +47,89 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
     return map;
   }, [rows]);
 
-  const visible = useMemo(() => {
+  const found = useMemo(() => {
     const q = normalize(query.trim());
     return rows.filter((row) =>
       (active === "all" || row.templateId === active) &&
       (!q || [row.number, row.clientName, row.listingLabel].some((value) => normalize(value).includes(q))));
   }, [rows, active, query]);
+  const signedCount = found.filter((row) => row.signedAt).length;
+  const visible = found.filter((row) => status === "all" || Boolean(row.signedAt) === (status === "signed"));
+  const statuses: Array<{ id: Status; name: string; count: number }> = [
+    { id: "all", name: "Tous", count: found.length },
+    { id: "missing", name: "À signer", count: found.length - signedCount },
+    { id: "signed", name: "Signés", count: signedCount },
+  ];
 
-  const handlePrint = async (row: GeneratedDocumentRow) => {
-    setPrinting(row.id);
+  // The register keeps the Word file as issued; it is printed and downloaded as A4 pages. The signed version is a PDF.
+  const run = async (row: GeneratedDocumentRow, action: "print" | "download", signed: boolean) => {
+    setBusy(row.id);
     try {
-      const response = await fetch(`/api/documents/${row.id}`);
+      const response = await fetch(signed ? signedUrl(row) : `/api/documents/${row.id}`);
       if (!response.ok) throw new Error();
-      await printDocx(await response.blob());
+      const file = await response.blob();
+      if (action === "print") {
+        await printPages(await (signed ? pdfPages(file) : docxPages(file)));
+      } else {
+        const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "document");
+        downloadBlob(signed ? file : await pagesToPdf(await docxPages(file)), name.replace(/\.(docx|pdf)$/i, "") + ".pdf");
+      }
     } catch {
-      toast.error("Impossible d'imprimer ce document.");
+      toast.error(action === "print" ? "Impossible d'imprimer ce document." : "Impossible de télécharger ce document.");
     } finally {
-      setPrinting(null);
-    }
-  };
-
-  // The register keeps the Word file as issued; it is downloaded as a PDF.
-  const handleDownload = async (row: GeneratedDocumentRow) => {
-    setDownloading(row.id);
-    try {
-      const response = await fetch(`/api/documents/${row.id}`);
-      if (!response.ok) throw new Error();
-      const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "document.docx");
-      downloadBlob(await docxToPdf(await response.blob()), name.replace(/\.docx$/i, "") + ".pdf");
-    } catch {
-      toast.error("Impossible de télécharger ce document.");
-    } finally {
-      setDownloading(null);
+      setBusy(null);
     }
   };
 
   const tabs: Array<Folder & { count: number }> = [
     { id: "all", name: "Tous", count: rows.length },
-    ...folders.map((folder) => ({ ...folder, count: counts.get(folder.id) ?? 0 })),
+    ...folders.map((folder) => ({ ...folder, count: counts.get(folder.id) ?? 0 })).filter((folder) => !own || folder.count),
   ];
   const activeName = tabs.find((tab) => tab.id === active)?.name;
+  const empty = query ? "Aucun document ne correspond à la recherche."
+    : status === "missing" && found.length ? "Tout est signé et cacheté."
+    : status === "signed" && found.length ? "Aucun document signé pour le moment."
+    : own && !rows.length ? "Vous n’avez pas encore généré de document." : `Aucun document dans « ${activeName} » pour le moment.`;
+
+  // One main action per document; the rest is in the « … » menu.
+  const actions = (row: GeneratedDocumentRow, large = false) => (
+    <div className={cn("flex items-center gap-1.5", large ? "w-full" : "justify-end")}>
+      {row.signedAt ? (
+        <Button asChild size={large ? "default" : "sm"} variant="outline" className={cn(large && "h-11 flex-1")}>
+          <a href={signedUrl(row)} target="_blank" rel="noopener"><ExternalLink className="size-4" />Ouvrir</a>
+        </Button>
+      ) : (
+        <Button size={large ? "default" : "sm"} className={cn(large && "h-11 flex-1")} onClick={() => setEditing(row)}><Pencil className="size-4" />Modifier</Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className={cn(large ? "size-11" : "size-8")} disabled={busy === row.id} aria-label={`Autres actions${row.number ? `, N° ${row.number}` : ""}`}>
+            {busy === row.id ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56 pointer-coarse:[&_[role=menuitem]]:py-2.5">
+          {row.signedAt && <>
+            <DropdownMenuItem onSelect={() => void run(row, "print", true)}><Printer />Imprimer</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void run(row, "download", true)}><Download />Télécharger (PDF)</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setEditing(row)}><Pencil />Modifier</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Original non signé</DropdownMenuLabel>
+          </>}
+          <DropdownMenuItem onSelect={() => void run(row, "print", false)}><Printer />Imprimer</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void run(row, "download", false)}><Download />Télécharger (PDF)</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+  const client = (row: GeneratedDocumentRow) => row.clientId
+    ? <Link className="underline-offset-4 hover:underline" href={`/dashboard/clients/${row.clientId}`}>{row.clientName || "Client"}</Link> : row.clientName || "—";
+  const endColor = (row: GeneratedDocumentRow) => cn(
+    (row.mandateEnd?.state === "soon" || row.mandateEnd?.state === "today") && "font-medium text-orange-600 dark:text-orange-400",
+    row.mandateEnd?.state === "expired" && "text-red-600/80 dark:text-red-400/80");
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" role="tablist" aria-label="Dossiers de documents">
+      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 lg:grid-cols-6" role="tablist" aria-label="Dossiers de documents">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -79,7 +138,7 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
             aria-selected={active === tab.id}
             onClick={() => setActive(tab.id)}
             className={cn(
-              "flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors hover:bg-muted/50",
+              "flex w-36 shrink-0 flex-col items-start gap-2 rounded-xl border p-3 text-left sm:w-auto transition-colors hover:bg-muted/50",
               active === tab.id && "border-primary bg-primary/5 ring-1 ring-primary",
             )}
           >
@@ -90,63 +149,78 @@ export function DocumentRegister({ rows, folders }: { rows: GeneratedDocumentRow
         ))}
       </div>
 
-      <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un client ou un N° de mandat…" className="pl-9" aria-label="Rechercher" />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un client ou un N° de mandat…" className="pl-9" aria-label="Rechercher" />
+        </div>
+        <div role="group" aria-label="Filtrer par signature" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 sm:flex">
+          {statuses.map((item) => (
+            <button key={item.id} type="button" aria-pressed={status === item.id} onClick={() => setStatus(item.id)}
+              className={cn("whitespace-nowrap rounded-md px-1 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none sm:px-3 sm:py-1.5",
+                status === item.id && "bg-background font-medium text-foreground shadow-sm")}>
+              {item.name} <span className="tabular-nums opacity-70">{item.count}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border">
+      {!visible.length && <p className="rounded-xl border px-3 py-10 text-center text-sm text-muted-foreground">{empty}</p>}
+
+      {/* Phone and tablet: one card per document. */}
+      <ul className={cn("grid gap-3 md:grid-cols-2 min-[1340px]:hidden", !visible.length && "hidden")}>
+        {visible.map((row) => (
+          <li key={row.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+            <SignedBadge row={row} />
+            <div className="min-w-0 space-y-1">
+              <p className="font-semibold">{row.templateName}{row.number && ` N° ${row.number}`}</p>
+              <p className="text-sm">{client(row)}</p>
+              {row.listingLabel && <p className="line-clamp-2 text-sm text-muted-foreground">{row.listingLabel}</p>}
+              <p className="text-sm text-muted-foreground">
+                {dateFormat.format(new Date(row.createdAt))}{!own && row.createdByName && ` · ${row.createdByName}`}
+                {row.mandateEnd && <> · <span className={endColor(row)}>{row.mandateEnd.label}</span></>}
+              </p>
+            </div>
+            <div className="mt-auto">{actions(row, true)}</div>
+          </li>
+        ))}
+      </ul>
+
+      <div className={cn("hidden overflow-x-auto rounded-xl border min-[1340px]:block", !visible.length && "min-[1340px]:hidden")}>
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
             <tr>
-              <th className="px-3 py-2">N°</th>
-              {active === "all" && <th className="px-3 py-2">Document</th>}
-              <th className="px-3 py-2">Client</th>
-              <th className="px-3 py-2">Bien / référence</th>
-              <th className="px-3 py-2">Date</th>
-              <th className="px-3 py-2">Fin du mandat</th>
-              <th className="px-3 py-2">Généré par</th>
-              <th className="px-3 py-2 text-right">Actions</th>
+              <th className="px-2.5 py-2">Document</th>
+              <th className="px-2.5 py-2">Client / bien</th>
+              <th className="px-2.5 py-2">{own ? "Date" : "Généré"}</th>
+              <th className="px-2.5 py-2">Signature</th>
+              <th className="px-2.5 py-2 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {visible.map((row) => (
               <tr key={row.id} className="hover:bg-muted/30">
-                <td className="whitespace-nowrap px-3 py-2 font-semibold">{row.number ?? "—"}</td>
-                {active === "all" && (
-                  <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5"><FileText className="size-4 text-muted-foreground" />{row.templateName}</span></td>
-                )}
-                <td className="px-3 py-2">
-                  {row.clientId ? <Link className="underline-offset-4 hover:underline" href={`/dashboard/clients/${row.clientId}`}>{row.clientName || "Client"}</Link> : row.clientName || "—"}
+                <td className="px-2.5 py-3">
+                  <p className="font-semibold">{row.templateName}</p>
+                  {row.number && <p className="whitespace-nowrap text-muted-foreground">N° {row.number}</p>}
                 </td>
-                <td className="px-3 py-2 text-muted-foreground">{row.listingLabel || "—"}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{dateFormat.format(new Date(row.createdAt))}</td>
-                <td className={cn("whitespace-nowrap px-3 py-2 text-muted-foreground",
-                  (row.mandateEnd?.state === "soon" || row.mandateEnd?.state === "today") && "font-medium text-orange-600 dark:text-orange-400",
-                  row.mandateEnd?.state === "expired" && "text-red-600/80 dark:text-red-400/80")}>
-                  {row.mandateEnd?.label ?? "—"}
+                <td className="max-w-40 px-2.5 py-3 2xl:max-w-80">
+                  <p>{client(row)}</p>
+                  {row.listingLabel && <p className="truncate text-muted-foreground" title={row.listingLabel}>{row.listingLabel}</p>}
                 </td>
-                <td className="px-3 py-2">{row.createdByName || "—"}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right">
-                  <Button size="sm" variant="ghost" onClick={() => handlePrint(row)} disabled={printing === row.id}>
-                    {printing === row.id ? <Loader2 className="mr-1 size-4 animate-spin" /> : <Printer className="mr-1 size-4" />}Imprimer
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => void handleDownload(row)} disabled={downloading === row.id}>
-                    {downloading === row.id ? <Loader2 className="mr-1 size-4 animate-spin" /> : <Download className="mr-1 size-4" />}Télécharger (PDF)
-                  </Button>
+                <td className="whitespace-nowrap px-2.5 py-3 text-muted-foreground">
+                  <p>{dateFormat.format(new Date(row.createdAt))}{!own && row.createdByName && ` · ${row.createdByName}`}</p>
+                  {row.mandateEnd && <p className={endColor(row)}>{row.mandateEnd.label}</p>}
                 </td>
+                <td className="px-2.5 py-3"><SignedBadge row={row} /></td>
+                <td className="px-2.5 py-3">{actions(row)}</td>
               </tr>
             ))}
-            {!visible.length && (
-              <tr>
-                <td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">
-                  {query ? "Aucun document ne correspond à la recherche." : `Aucun document dans « ${activeName} » pour le moment.`}
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
       </div>
+
+      {editing && <SignedPageDialog key={editing.id} row={editing} onClose={() => setEditing(null)} onSaved={() => router.refresh()} />}
     </div>
   );
 }
