@@ -101,14 +101,14 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
   const editedTemplate = editing && getTemplateById(editing.templateId);
 
   const tabs: Array<Folder & { count: number }> = [
-    { id: "all", name: "Tous les documents", count: rows.length },
+    { id: "all", name: "Tout", count: rows.length },
     ...folders.map((folder) => ({ ...folder, count: counts.get(folder.id) ?? 0 })).filter((folder) => !own || folder.count),
   ];
   const activeName = tabs.find((tab) => tab.id === active)?.name;
   const empty = query ? "Aucun document ne correspond à la recherche."
     : status === "missing" && found.length ? "Tout est signé et cacheté."
     : status === "signed" && found.length ? "Aucun document signé pour le moment."
-    : own && !rows.length ? "Vous n’avez pas encore généré de document." : `Aucun document dans « ${activeName} » pour le moment.`;
+    : own && !rows.length ? "Vous n’avez pas encore généré de document." : active === "all" ? "Aucun document pour le moment." : `Aucun document dans « ${activeName} » pour le moment.`;
 
   // One main action per document; the rest is in the « … » menu.
   const actions = (row: GeneratedDocumentRow, large = false) => (
@@ -202,14 +202,14 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-12 max-w-[11.5rem] shrink-0 gap-1.5 rounded-none px-3 font-normal @3xl:max-w-none">
+                <Button variant="ghost" aria-label={`Type de document : ${active === "all" ? "tous les documents" : activeName}`} className="h-12 max-w-[11.5rem] shrink-0 gap-1.5 rounded-none px-3 font-normal @3xl:max-w-none">
                   <span className="truncate">{activeName}</span><ChevronDown className="size-4 text-muted-foreground" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-64 pointer-coarse:[&_[role=menuitemradio]]:py-2.5">
                 <DropdownMenuRadioGroup value={active} onValueChange={setActive}>
                   {tabs.map((tab) => (
-                    <DropdownMenuRadioItem key={tab.id} value={tab.id}>
+                    <DropdownMenuRadioItem key={tab.id} value={tab.id} aria-label={tab.id === "all" ? `Tous les documents, ${tab.count}` : undefined}>
                       {tab.name}<span className="ml-auto pl-4 text-xs tabular-nums text-muted-foreground">{tab.count}</span>
                     </DropdownMenuRadioItem>
                   ))}
