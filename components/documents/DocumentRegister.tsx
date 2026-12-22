@@ -3,17 +3,20 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CircleCheck, Clock, Download, ExternalLink, FolderOpen, Loader2, MoreHorizontal, Pencil, Printer, Search } from "lucide-react";
+import { CircleCheck, Download, ExternalLink, FolderOpen, Loader2, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { DocumentGenerationForm } from "@/components/documents/DocumentGenerationForm";
 import { SignedPageDialog } from "@/components/documents/SignedPageDialog";
 import { cn } from "@/lib/utils";
 import { docxPages, downloadBlob, pagesToPdf, printPages } from "@/lib/documents/print-docx";
 import { pdfPages } from "@/lib/documents/signed-pages";
-import type { GeneratedDocumentRow } from "@/lib/actions/document.action";
+import { getTemplateById } from "@/lib/documents/template-config";
+import type { DocumentEditData } from "@/lib/documents/edit-values";
+import { fetchDocumentForEdit, type GeneratedDocumentRow } from "@/lib/actions/document.action";
 
 type Folder = { id: string; name: string };
 type Status = "all" | "missing" | "signed";
@@ -24,7 +27,7 @@ const signedUrl = (row: GeneratedDocumentRow) => `/api/documents/${row.id}?versi
 
 function SignedBadge({ row }: { row: GeneratedDocumentRow }) {
   if (!row.signedAt) {
-    return <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"><Clock aria-hidden />Version signée manquante</Badge>;
+    return <Badge variant="outline" className="gap-1.5 rounded-full bg-muted/60 text-muted-foreground"><span className="size-1.5 rounded-full bg-orange-500 dark:bg-orange-400" aria-hidden />À signer</Badge>;
   }
   return (
     <Badge variant="outline" title={`Ajouté le ${dateFormat.format(new Date(row.signedAt))}${row.signedByName ? ` par ${row.signedByName}` : ""}`}
@@ -39,7 +42,8 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
   const [status, setStatus] = useState<Status>("all");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [editing, setEditing] = useState<GeneratedDocumentRow | null>(null);
+  const [adding, setAdding] = useState<GeneratedDocumentRow | null>(null);
+  const [editing, setEditing] = useState<DocumentEditData | null>(null);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -81,6 +85,21 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
     }
   };
 
+  // Opens the form again, filled as it was, to correct a document not signed yet.
+  const edit = async (row: GeneratedDocumentRow) => {
+    setBusy(row.id);
+    try {
+      const result = await fetchDocumentForEdit(row.id);
+      if (result.success && result.data) setEditing(result.data);
+      else { toast.error(result.error?.message ?? "Impossible d'ouvrir ce document."); router.refresh(); }
+    } catch {
+      toast.error("Impossible d'ouvrir ce document. Réessayez.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const editedTemplate = editing && getTemplateById(editing.templateId);
+
   const tabs: Array<Folder & { count: number }> = [
     { id: "all", name: "Tous", count: rows.length },
     ...folders.map((folder) => ({ ...folder, count: counts.get(folder.id) ?? 0 })).filter((folder) => !own || folder.count),
@@ -99,7 +118,7 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
           <a href={signedUrl(row)} target="_blank" rel="noopener"><ExternalLink className="size-4" />Ouvrir</a>
         </Button>
       ) : (
-        <Button size={large ? "default" : "sm"} className={cn(large && "h-11 flex-1")} onClick={() => setEditing(row)}><Pencil className="size-4" />Modifier</Button>
+        <Button size={large ? "default" : "sm"} className={cn(large && "h-11 flex-1")} onClick={() => setAdding(row)}><Plus className="size-4" />Ajouter</Button>
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -107,16 +126,11 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
             {busy === row.id ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56 pointer-coarse:[&_[role=menuitem]]:py-2.5">
-          {row.signedAt && <>
-            <DropdownMenuItem onSelect={() => void run(row, "print", true)}><Printer />Imprimer</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void run(row, "download", true)}><Download />Télécharger (PDF)</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setEditing(row)}><Pencil />Modifier</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Original non signé</DropdownMenuLabel>
-          </>}
-          <DropdownMenuItem onSelect={() => void run(row, "print", false)}><Printer />Imprimer</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void run(row, "download", false)}><Download />Télécharger (PDF)</DropdownMenuItem>
+        <DropdownMenuContent align="end" className="min-w-44 pointer-coarse:[&_[role=menuitem]]:py-2.5">
+          <DropdownMenuItem onSelect={() => void run(row, "download", Boolean(row.signedAt))}><Download />Télécharger</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void run(row, "print", Boolean(row.signedAt))}><Printer />Imprimer</DropdownMenuItem>
+          {row.signedAt && !own && <DropdownMenuItem onSelect={() => setAdding(row)}><RefreshCw />Remplacer la page signée</DropdownMenuItem>}
+          {!row.signedAt && <DropdownMenuItem onSelect={() => void edit(row)}><Pencil />Modifier</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -220,7 +234,11 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
         </table>
       </div>
 
-      {editing && <SignedPageDialog key={editing.id} row={editing} onClose={() => setEditing(null)} onSaved={() => router.refresh()} />}
+      {adding && <SignedPageDialog key={adding.id} row={adding} onClose={() => setAdding(null)} onSaved={() => router.refresh()} />}
+      {editing && editedTemplate && (
+        <DocumentGenerationForm key={editing.id} template={editedTemplate} open editing={editing}
+          onOpenChange={(open) => { if (!open) setEditing(null); }} onSaved={() => router.refresh()} />
+      )}
     </div>
   );
 }

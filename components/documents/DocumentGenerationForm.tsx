@@ -41,6 +41,7 @@ import {
 } from "@/lib/actions/document.action";
 import { PropertyDesignationInput } from "@/components/documents/PropertyDesignationInput";
 import { documentClientQuality, propertyDesignation } from "@/lib/documents/form-values";
+import { designationParts, type DocumentEditData } from "@/lib/documents/edit-values";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Combobox } from "@/components/ui/combobox";
@@ -59,6 +60,9 @@ interface DocumentGenerationFormProps {
   initialListingId?: string;
   /** Planned visit the bon de visite is prepared for (its date is used on the document). */
   visitId?: string;
+  /** A document already generated, to correct its details: the form opens filled as it was. */
+  editing?: DocumentEditData;
+  onSaved?: () => void;
 }
 
 // For these mandates the client is the owner of the property: choosing the property can fill the client.
@@ -116,6 +120,8 @@ export function DocumentGenerationForm({
   initialClientId,
   initialListingId,
   visitId,
+  editing,
+  onSaved,
 }: DocumentGenerationFormProps) {
   const [isPending, startTransition] = useTransition();
   const [generatedDoc, setGeneratedDoc] = useState<GenerateDocumentResult | null>(null);
@@ -153,10 +159,10 @@ export function DocumentGenerationForm({
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     })])));
   const defaultValues: FormValues = Object.fromEntries(
-    template.variables.map((v) => [v.key, v.autoDate ? today : prefillData[v.key] ?? (v.key === "clientQuality" ? documentClientQuality(template.id) : v.todayDefault ? today.replace(/\//g, "-") : typeof v.defaultValue === "string" ? v.defaultValue : "")]),
+    template.variables.map((v) => [v.key, v.autoDate ? today : editing ? editing.data[v.key] ?? "" : prefillData[v.key] ?? (v.key === "clientQuality" ? documentClientQuality(template.id) : v.todayDefault ? today.replace(/\//g, "-") : typeof v.defaultValue === "string" ? v.defaultValue : "")]),
   );
   // Bon de visite: the visitor is the client by default.
-  if (template.id === "bon-visite" && !defaultValues.visitVisitor) defaultValues.visitVisitor = defaultValues.clientFullName ?? "";
+  if (template.id === "bon-visite" && !editing && !defaultValues.visitVisitor) defaultValues.visitVisitor = defaultValues.clientFullName ?? "";
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues });
   // An empty form is not an error yet: the designation is checked as it changes only after a first try to generate.
   const submitted = useRef(false);
@@ -177,6 +183,17 @@ export function DocumentGenerationForm({
   // The dialog can be reused for another model: start from that model's own fields each time it opens.
   useEffect(() => {
     if (open) { form.reset(defaultValues); setExtraListings([]); setSelectedClientId(""); setSelectedListingId(""); presetDone.current = false; setDesignationSeed((old) => ({ area: "", floor: "", version: old.version + 1 })); visitorTyped.current = false; }
+    if (open && editing) {
+      // Everything comes back as it was: nothing is read again from the client or the property.
+      presetDone.current = true;
+      visitorTyped.current = Boolean(editing.data.visitVisitor) && editing.data.visitVisitor.trim() !== editing.data.clientFullName?.trim();
+      const rows = [2, 3, 4].filter((n) => editing.data[`propertyDesignationVisit${n}`]?.trim()).length;
+      setExtraListings(Array.from({ length: rows }, (_, index) => editing.listingRows[index + 1] ?? ""));
+      setSelectedClientId(editing.clientId ?? "");
+      setSelectedListingId(editing.listingRows[0] ?? "");
+      const parts = designationParts(editing.data.propertyDesignation, editing.data.propertyNature);
+      setDesignationSeed((old) => ({ ...parts, version: old.version + 1 }));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, template.id]);
 
@@ -193,6 +210,11 @@ export function DocumentGenerationForm({
   const handleClientSelect = async (clientId: string) => {
     setSelectedClientId(clientId);
     visitorTyped.current = false;
+    // A newly chosen client replaces the previous one: clear what the previous client filled, before anything
+    // can fail, so one client's details are never saved in another's file.
+    template.variables
+      .filter((v) => v.section === "client" && v.type === "text" && !v.autoDate)
+      .forEach((v) => form.setValue(v.key, ""));
     const client = clients.find((c) => c.value === clientId);
     if (!client?.referenceCode) return;
     const result = await fetchClientByReferenceCode(client.referenceCode);
@@ -200,10 +222,6 @@ export function DocumentGenerationForm({
     const c = result.data as Client & { address?: string };
     const identity = c.documentIdentity;
     const fullName = [c.lastName, c.firstName].filter(Boolean).join(" ") || identity?.fullName || "";
-    // A newly chosen client replaces the previous one: clear what the previous client filled.
-    template.variables
-      .filter((v) => v.section === "client" && v.type === "text" && !v.autoDate)
-      .forEach((v) => form.setValue(v.key, ""));
     fill({
       clientLastName: c.lastName,
       clientFirstName: c.firstName,
@@ -287,7 +305,7 @@ export function DocumentGenerationForm({
       mandateNumber: l.mandateNumber,
     });
     // The owner of the property is the client of a sale or rental mandate.
-    if (OWNER_MANDATES.has(template.id) && !selectedClientId && l.sellerClientReference) {
+    if (OWNER_MANDATES.has(template.id) && !editing && !selectedClientId && l.sellerClientReference) {
       const owner = clients.find((c) => c.referenceCode === l.sellerClientReference);
       if (owner) await handleClientSelect(owner.value);
     }
@@ -335,14 +353,19 @@ export function DocumentGenerationForm({
           clientId: selectedClientId || undefined,
           listingId: selectedListingId || undefined,
           listingIds: isVisit ? [selectedListingId, ...extraListings].filter(Boolean) : undefined,
+          listingRows: isVisit ? [selectedListingId, ...extraListings] : [selectedListingId],
           visitId,
+          documentId: editing?.id,
         });
         if (!result.success || !result.data) {
           toast.error("Erreur", { description: result.error?.message || "Échec de la génération" });
           return;
         }
         setGeneratedDoc(result.data);
-        toast.success("Document généré", { description: result.data.clientUpdated ? "Document prêt et fiche client mise à jour." : "Le document est prêt à être téléchargé" });
+        if (editing) {
+          onSaved?.();
+          toast.success("Modifications enregistrées", { description: "Imprimez la nouvelle version pour la faire signer." });
+        } else toast.success("Document généré", { description: result.data.clientUpdated ? "Document prêt et fiche client mise à jour." : "Le document est prêt à être téléchargé" });
       } catch (error) {
         toast.error("Erreur", {
           description: error instanceof Error ? error.message : "Une erreur est survenue lors de la génération",
@@ -516,7 +539,7 @@ export function DocumentGenerationForm({
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>{template.name}</DialogTitle>
+          <DialogTitle>{editing ? `Modifier : ${template.name}${editing.number ? ` N° ${editing.number}` : ""}` : template.name}</DialogTitle>
           <DialogDescription>{template.description}</DialogDescription>
         </DialogHeader>
 
@@ -587,7 +610,7 @@ export function DocumentGenerationForm({
                 </Button>
                 <Button type="submit" disabled={isPending}>
                   {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Générer le document
+                  {editing ? "Enregistrer les modifications" : "Générer le document"}
                 </Button>
               </div>
             </form>
@@ -596,10 +619,12 @@ export function DocumentGenerationForm({
           <div className="space-y-6 py-6">
             <div className="text-center space-y-2">
               <FileText className="h-16 w-16 text-green-600 mx-auto" />
-              <h3 className="text-lg font-semibold">Document généré avec succès</h3>
-              {generatedDoc.number && <p className="text-base font-semibold">Mandat N° {generatedDoc.number}</p>}
-              <p className="text-sm text-muted-foreground">Une fois signé et cacheté, ajoutez sa dernière page dans{" "}
+              <h3 className="text-lg font-semibold">{editing ? "Modifications enregistrées" : "Document généré avec succès"}</h3>
+              {generatedDoc.number && !editing && <p className="text-base font-semibold">Mandat N° {generatedDoc.number}</p>}
+              {editing ? <p className="text-sm text-muted-foreground">Imprimez la nouvelle version pour la faire signer.</p> : (
+                <p className="text-sm text-muted-foreground">Une fois signé et cacheté, ajoutez sa dernière page dans{" "}
                 <Link className="font-medium text-foreground underline underline-offset-4" href={canSeeRegister ? "/dashboard/documents/history" : "/dashboard/documents/mes-documents"}>{canSeeRegister ? "le registre" : "vos documents"}</Link>.</p>
+              )}
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row">

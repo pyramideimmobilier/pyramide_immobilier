@@ -16,11 +16,13 @@ type Step = "choose" | "preparing" | "check" | "saving" | "done";
 async function loadPages(id: string) {
   const response = await fetch(`/api/documents/${id}`);
   if (!response.ok) throw new SignedPageError("Ce document ne s’ouvre pas. Actualisez la page et réessayez.");
-  return docxPages(await response.blob());
+  return { version: response.headers.get("x-document-version") ?? "0", images: await docxPages(await response.blob()) };
 }
 
-/** « Modifier »: drop the signed last page, look at the final document, save it. */
+/** « Ajouter » (or, for the gérant, « Remplacer la page signée »): drop the signed last page, look at the final document, save it. */
 export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocumentRow; onClose: () => void; onSaved: () => void }) {
+  // Fixed when the window opens: the list is refreshed behind it once saved.
+  const [replacing] = useState(Boolean(row.signedAt));
   const [step, setStep] = useState<Step>("choose");
   const [error, setError] = useState("");
   const [original, setOriginal] = useState<string[]>([]);
@@ -30,7 +32,8 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
   const signedPage = useRef<HTMLElement>(null);
 
   // The document is laid out as soon as the window opens, so it is ready when the page is chosen.
-  const pages = useRef<Promise<string[]> | null>(null);
+  const pages = useRef<ReturnType<typeof loadPages> | null>(null);
+  const version = useRef("0");
   const preparePages = () => {
     pages.current ??= loadPages(row.id).catch((reason) => { pages.current = null; throw reason; });
     return pages.current;
@@ -43,7 +46,8 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
     setError("");
     setStep("preparing");
     try {
-      const documentPages = await preparePages();
+      const { version: loaded, images: documentPages } = await preparePages();
+      version.current = loaded;
       const read = await readSignedPages(file, documentPages.length);
       setOriginal(documentPages);
       setScans(read);
@@ -67,7 +71,7 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
     setStep("saving");
     try {
       const response = await fetch(`/api/documents/${row.id}/signed`, {
-        method: "PUT", headers: { "Content-Type": "application/pdf" }, body: await finalPdf(original, scans, turns),
+        method: "PUT", headers: { "Content-Type": "application/pdf", "X-Document-Version": version.current, ...(replacing ? { "X-Replace": "1" } : {}) }, body: await finalPdf(original, scans, turns),
       });
       if (!response.ok) throw new SignedPageError((await response.json().catch(() => null))?.error ?? "Le document n’a pas été enregistré. Réessayez.");
       setStep("done");
@@ -98,7 +102,7 @@ export function SignedPageDialog({ row, onClose, onSaved }: { row: GeneratedDocu
         <DialogHeader className="pr-6 text-left">
           <DialogTitle className="leading-snug">{subject}</DialogTitle>
           <DialogDescription>
-            {step === "check" || busy ? "Vérifiez le document final, puis enregistrez." : step === "done" ? row.clientName : row.signedAt ? "La nouvelle page remplacera celle déjà ajoutée." : row.clientName || "Ajoutez la page signée et cachetée."}
+            {step === "check" || busy ? "Vérifiez le document final, puis enregistrez." : step === "done" ? row.clientName : replacing ? "La nouvelle page remplacera celle déjà ajoutée." : row.clientName || "Ajoutez la page signée et cachetée."}
           </DialogDescription>
         </DialogHeader>
 

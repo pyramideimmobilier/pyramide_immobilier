@@ -18,7 +18,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const signed = new URL(request.url).searchParams.get("version") === "signee";
   await dbConnect();
   const record = await GeneratedDocument.findOne({ _id: id, ...documentScope(user) })
-    .select(signed ? "+signedFile filename" : "+file filename").lean<{ file?: StoredFile; signedFile?: StoredFile; filename: string }>();
+    .select(signed ? "+signedFile filename" : "+file filename editedAt").lean<{ file?: StoredFile; signedFile?: StoredFile; filename: string; editedAt?: Date }>();
   const file = signed ? record?.signedFile : record?.file;
   if (!record || !file) return NextResponse.json({ error: "Document introuvable." }, { status: 404 });
   const name = encodeURIComponent(signed ? `${record.filename}_signe.pdf` : `${record.filename}.docx`);
@@ -27,6 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "Content-Type": signed ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       // The signed version opens in the browser's own reader.
       "Content-Disposition": `${signed ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${name}`,
+      "X-Document-Version": String(record.editedAt?.getTime() ?? 0),
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

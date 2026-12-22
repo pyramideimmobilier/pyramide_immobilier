@@ -19,6 +19,7 @@ import { isElevatedRole } from "@/constants/values";
 import { Client, GeneratedDocument, Listing, Visit } from "@/models";
 import { isMandate, MANDATE_TEMPLATE_IDS, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
 import { documentScope } from "@/lib/documents/signed";
+import { recordedFormData, recordedListingRows, type DocumentEditData, type RecordedDocument } from "@/lib/documents/edit-values";
 
 type DocumentDataValue = string | number | boolean | Date | undefined;
 
@@ -31,7 +32,17 @@ interface GenerateDocumentParams {
   visitId?: string;
   /** Bon de visite: every property visited (the first one is listingId). */
   listingIds?: string[];
+  /** The property of each row of the form, "" for a designation typed by hand (kept to open the form again). */
+  listingRows?: string[];
+  /** Corrects this document instead of issuing a new one: same number, same dates. Refused once it is signed. */
+  documentId?: string;
 }
+
+type EditedRecord = RecordedDocument & {
+  _id: unknown; number?: string; templateId: string; filename: string; client?: unknown; clientName?: string;
+  listingLabel?: string; signedAt?: Date; createdAt: Date;
+};
+const ALREADY_SIGNED = "Ce document est déjà signé : il ne peut plus être modifié.";
 
 export interface GenerateDocumentResult {
   filename: string;
@@ -301,6 +312,14 @@ export async function generateDocument(
       };
     }
 
+    let edited: EditedRecord | null = null;
+    if (params.documentId) {
+      edited = Types.ObjectId.isValid(params.documentId)
+        ? await GeneratedDocument.findOne({ _id: params.documentId, ...documentScope(user.data) }).select("+formData").lean<EditedRecord>() : null;
+      if (!edited || edited.templateId !== templateId) return { success: false, error: { message: "Document introuvable." }, status: 404 };
+      if (edited.signedAt) return { success: false, error: { message: ALREADY_SIGNED }, status: 409 };
+    }
+
     const birthplace = String(data.clientBirthPlace || data.clientCommune || "").trim();
     if (birthplace) {
       data.clientBirthPlace = birthplace;
@@ -311,7 +330,11 @@ export async function generateDocument(
     }
     let selectedClient: { _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string } | null = null;
     const clientScope = isElevatedRole(user.data.role) ? {} : { $or: [{ assignedAgent: user.data._id }, { createdBy: user.data._id }] };
-    if (params.clientId) {
+    // A correction may keep a client this user can no longer update: the document stays linked, the client file is left alone.
+    const sameClient = Boolean(edited?.client && params.clientId === String(edited.client));
+    if (params.clientId && sameClient) {
+      if (hasPermission(user.data.role, "manage_clients")) selectedClient = await Client.findOne({ _id: params.clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
+    } else if (params.clientId) {
       if (!Types.ObjectId.isValid(params.clientId)) return { success: false, error: { message: "Client invalide." }, status: 400 };
       if (!hasPermission(user.data.role, "manage_clients")) return { success: false, error: { message: "Ce profil ne peut pas mettre à jour une fiche client." }, status: 403 };
       selectedClient = await Client.findOne({ _id: params.clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
@@ -347,8 +370,9 @@ export async function generateDocument(
     const templatePath = path.join(templatesDir, template.filename);
     const safeName = template.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
     // Each mandate model has an independent annual series; existing numbers remain unchanged.
-    const number = template.autoNumber ? await nextDocumentNumber(template.id, Number(todayForDocuments().slice(-4))) : undefined;
-    const filename = `${number ? `${number.replace("/", "-")}_` : ""}${safeName}_${new Date().toISOString().slice(0, 10)}`;
+    // A corrected document keeps the number and the file name it was issued with.
+    const number = edited ? edited.number : template.autoNumber ? await nextDocumentNumber(template.id, Number(todayForDocuments().slice(-4))) : undefined;
+    const filename = edited ? edited.filename : `${number ? `${number.replace("/", "-")}_` : ""}${safeName}_${new Date().toISOString().slice(0, 10)}`;
 
     // 5. Read template file
     const templateContent = await fs.readFile(templatePath);
@@ -357,13 +381,17 @@ export async function generateDocument(
     const templateData: Record<string, string> = {};
     const today = todayForDocuments();
     // A bon de visite prepared from a planned visit carries the date of that visit (read from the planning, not the form).
-    const visit = template.id === "bon-visite" && params.visitId && Types.ObjectId.isValid(params.visitId)
+    const visit = !edited && template.id === "bon-visite" && params.visitId && Types.ObjectId.isValid(params.visitId)
       ? await Visit.findById(params.visitId).select("scheduledAt").lean<{ scheduledAt?: Date }>() : null;
     const visitDay = visit?.scheduledAt ? todayForDocuments(visit.scheduledAt) : undefined;
     for (const variable of template.variables) {
       // Document dates always come from the system clock, whatever the form sent.
       // Every document is signed in Oran.
-      const rawValue = variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : variable.key === "leaseDuration" ? LEASE_DURATION : data[variable.key];
+      // A corrected document keeps its dates and terms: a mandate runs from the day it was issued.
+      const placeholder = variable.placeholder.replace(/\{\{|\}\}/g, "");
+      const issued = edited && (variable.autoDate || ["signPlace", "mandateDuration", "leaseDuration"].includes(variable.key))
+        ? edited.values?.[placeholder]?.trim() || (variable.autoDate ? todayForDocuments(new Date(edited.createdAt)) : undefined) : undefined;
+      const rawValue = issued ? issued : variable.key === "visitDate" && visitDay ? visitDay : variable.autoDate ? today : variable.key === "signPlace" ? SIGN_PLACE : variable.key === "mandateDuration" ? MANDATE_DURATION : variable.key === "leaseDuration" ? LEASE_DURATION : data[variable.key];
       let formattedValue: string;
 
       if ((!rawValue && rawValue !== 0) || (typeof rawValue === "string" && !rawValue.trim())) {
@@ -375,9 +403,7 @@ export async function generateDocument(
       // In the agency's models the value replaces a dotted blank glued to its label: add spaces around it.
       if (variable.blank !== undefined && !variable.optionsOnly && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
 
-      // Extract the key from placeholder (e.g., {{CLIENT_NAME}} -> CLIENT_NAME)
-      const key = variable.placeholder.replace(/\{\{|\}\}/g, "");
-      templateData[key] = formattedValue;
+      templateData[placeholder] = formattedValue;
     }
     if (number) templateData.MANDATE_NUMBER = number;
     // Attestation de versement: the amount in words comes from the amount typed.
@@ -440,35 +466,63 @@ export async function generateDocument(
     const ordered = listingIds.map((id) => visited.find((item) => String(item._id) === id)).filter((item): item is NonNullable<typeof item> => Boolean(item));
     const listing = ordered[0];
     const values = Object.fromEntries(Object.entries(templateData).filter(([key, value]) => value && !template.variables.some((v) => v.placeholder === `{{${key}}}` && v.blank === value)));
+    const userName = [user.data.firstname, user.data.lastname].filter(Boolean).join(" ") || user.data.email;
+    const formData = {
+      data: Object.fromEntries(template.variables.filter((v) => v.type === "text" && data[v.key] !== undefined && data[v.key] !== null).map((v) => [v.key, String(data[v.key])])),
+      listingRows: (params.listingRows ?? listingIds).slice(0, 4).map((id) => (Types.ObjectId.isValid(id) ? id : "")),
+    };
     const clientPatch = clientDetailsPatch(data);
+    // Correcting an older document writes only what was changed: the client file may have been updated since.
+    if (edited && sameClient) {
+      const before = clientDetailsPatch(recordedFormData(template, edited));
+      for (const key of Object.keys(clientPatch)) if (clientPatch[key] === before[key]) delete clientPatch[key];
+    }
     const clientUpdated = Boolean(client && Object.keys(clientPatch).length);
-    if (clientUpdated) {
+    const updateClient = async () => {
+      if (!clientUpdated) return true;
       const saved = await Client.updateOne({ _id: params.clientId, ...clientScope }, { $set: clientPatch }, { runValidators: true });
-      if (!saved.matchedCount) return { success: false, error: { message: "La fiche client n’est plus accessible. Réessayez." }, status: 409 };
+      if (!saved.matchedCount) return false;
       revalidatePath("/dashboard/clients");
       revalidatePath(`/dashboard/clients/${params.clientId}`);
-    }
+      return true;
+    };
+    const typedName = [data.clientLastName, data.clientFirstName].filter(Boolean).join(" ") || data.clientFullName;
     const recordedClientName = client ? [data.clientLastName || client.lastName, data.clientFirstName || client.firstName].filter(Boolean).join(" ") || data.clientFullName || client.referenceCode : undefined;
-    const record = await GeneratedDocument.create({
-      number,
-      templateId: template.id,
-      templateName: template.name,
-      filename,
+    const content = {
       file: Buffer.from(buffer),
-      client: client ? params.clientId : undefined,
-      clientName: client ? recordedClientName : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
+      client: client || sameClient ? params.clientId : undefined,
+      clientName: client ? recordedClientName : sameClient ? typedName || edited?.clientName : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
       listing: listing ? String(listing._id) : undefined,
       listings: ordered.map((item) => String(item._id)),
       listingLabel: ordered.length ? ordered.map((item) => [item.referenceCode, item.title].filter(Boolean).join(" · ")).join(" ; ") : undefined,
-      createdBy: user.data._id,
-      createdByName: [user.data.firstname, user.data.lastname].filter(Boolean).join(" ") || user.data.email,
       values,
-    });
+      formData,
+    };
+    let documentId: string;
+    if (edited) {
+      // The signature is checked again in the update itself: one added in the meantime is never overwritten.
+      const change = { ...content, editedAt: new Date(), editedBy: user.data._id, editedByName: userName };
+      const missing = Object.entries(change).filter(([, value]) => value === undefined).map(([key]) => [key, 1]);
+      const saved = await GeneratedDocument.updateOne(
+        { _id: edited._id, ...documentScope(user.data), signedAt: null },
+        { $set: Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)), ...(missing.length ? { $unset: Object.fromEntries(missing) } : {}) },
+      );
+      if (!saved.matchedCount) return { success: false, error: { message: ALREADY_SIGNED }, status: 409 };
+      if (!await updateClient()) return { success: false, error: { message: "Le document est corrigé, mais la fiche client n’est plus accessible." }, status: 409 };
+      documentId = String(edited._id);
+    } else {
+      if (!await updateClient()) return { success: false, error: { message: "La fiche client n’est plus accessible. Réessayez." }, status: 409 };
+      const record = await GeneratedDocument.create({
+        number, templateId: template.id, templateName: template.name, filename, ...content,
+        createdBy: user.data._id, createdByName: userName,
+      });
+      documentId = String(record._id);
+    }
     const result: GenerateDocumentResult = {
       filename,
       number,
       clientUpdated,
-      documentId: String(record._id),
+      documentId,
       docxBase64: Buffer.from(buffer).toString("base64"),
     };
 
@@ -479,6 +533,26 @@ export async function generateDocument(
     };
   } catch (error) {
     console.error("Document generation error:", error);
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+/** The form of a document not signed yet, filled as it was, to correct its details. */
+export async function fetchDocumentForEdit(id: string): Promise<ActionResponse<DocumentEditData>> {
+  try {
+    const user = await getUserBySessionEmail();
+    if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+    await dbConnect();
+    const record = Types.ObjectId.isValid(id)
+      ? await GeneratedDocument.findOne({ _id: id, ...documentScope(user.data) }).select("+formData").lean<EditedRecord>() : null;
+    const template = record && getTemplateById(record.templateId);
+    if (!record || !template) return { success: false, error: { message: "Document introuvable." }, status: 404 };
+    if (record.signedAt) return { success: false, error: { message: ALREADY_SIGNED }, status: 409 };
+    return { success: true, data: {
+      id: String(record._id), number: record.number, templateId: record.templateId, data: recordedFormData(template, record),
+      clientId: record.client ? String(record.client) : undefined, listingRows: recordedListingRows(record),
+    } };
+  } catch (error) {
     return handleError(error) as ErrorResponse;
   }
 }
