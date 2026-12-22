@@ -162,7 +162,7 @@ export function dropEmptySections(doc: Document) {
 }
 
 /** A floating picture must not run onto a box drawn beside it (the logo and the title): moves it left,
- * down to the page's edge, then makes it smaller if it still does not fit. */
+ * down to 0.7 cm from the page's edge (printers leave the edge blank), then makes it smaller if it still does not fit. */
 export function separateFloats(doc: Document) {
   for (const page of Array.from(doc.querySelectorAll<HTMLElement>("section.docx"))) {
     const boxes = Array.from(page.querySelectorAll<HTMLElement>(":scope > div")).filter((box) => box.style.position === "absolute");
@@ -174,7 +174,7 @@ export function separateFloats(doc: Document) {
         .filter((box) => box.left > picture.left && box.left < picture.right && box.top < picture.bottom && box.bottom > picture.top);
       if (!hit.length) continue;
       const overlap = picture.right - Math.min(...hit.map((box) => box.left)) + 6;
-      const room = picture.left - page.getBoundingClientRect().left - 8;
+      const room = picture.left - page.getBoundingClientRect().left - 26;
       const shift = Math.min(overlap, Math.max(0, room));
       holder.style.marginLeft = `${(parseFloat(holder.style.marginLeft) || 0) - shift}px`;
       if (overlap > shift) {
