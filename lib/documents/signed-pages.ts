@@ -90,19 +90,30 @@ async function renderPdf(file: Blob, checkCount?: (count: number) => void) {
   }
 }
 
-/** The pages of the photo or PDF chosen. A document of N pages takes N signed pages at most. */
-export async function readSignedPages(file: File, documentPages: number): Promise<HTMLCanvasElement[]> {
-  if (!file.size) throw new SignedPageError(UNREADABLE);
-  if (file.size > MAX_SCAN_BYTES) throw new SignedPageError("Ce fichier est trop lourd. Prenez une photo ou choisissez seulement la page signée.");
-  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-  if (!isPdf) return [await readPhoto(file)];
-  try {
-    return await renderPdf(file, (count) => {
-      if (count > documentPages) throw new SignedPageError(`Ce fichier a ${count} pages, mais le document n’en a que ${documentPages}. Choisissez seulement la page signée.`);
-    });
-  } catch (error) {
-    throw error instanceof SignedPageError ? error : new SignedPageError(UNREADABLE);
+/** The pages of the photos or PDF chosen, in order. `room`: how many pages can still be added to this document. */
+export async function readSignedPages(files: File[], room: number, documentPages: number): Promise<HTMLCanvasElement[]> {
+  const pages: HTMLCanvasElement[] = [];
+  const checkCount = (count: number) => {
+    if (pages.length + count <= room) return;
+    throw new SignedPageError(room < documentPages
+      ? `Trop de pages : vous pouvez encore en ajouter ${room} seulement.`
+      : `Il y a trop de pages : le document n’en a que ${documentPages}. Choisissez seulement les pages signées.`);
+  };
+  for (const file of files) {
+    if (!file.size) throw new SignedPageError(UNREADABLE);
+    if (file.size > MAX_SCAN_BYTES) throw new SignedPageError("Ce fichier est trop lourd. Prenez une photo ou choisissez seulement la page signée.");
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      try {
+        pages.push(...await renderPdf(file, checkCount));
+      } catch (error) {
+        throw error instanceof SignedPageError ? error : new SignedPageError(UNREADABLE);
+      }
+    } else {
+      checkCount(1);
+      pages.push(await readPhoto(file));
+    }
   }
+  return pages;
 }
 
 /** One signed page on a white A4 sheet, upright and never stretched. `turns`: quarter turns asked by the person. */
@@ -129,11 +140,11 @@ async function lighter(page: string, quality: number) {
 }
 
 /** The final PDF: the document's first pages, then the signed ones. Images get lighter only if the file is too big. */
-export async function finalPdf(original: string[], scans: HTMLCanvasElement[], turns: number): Promise<Blob> {
+export async function finalPdf(original: string[], scans: Array<{ page: HTMLCanvasElement; turns: number }>): Promise<Blob> {
   const kept = original.slice(0, original.length - scans.length);
   for (const [scanQuality, keptQuality] of [[0.85, 1], [0.7, 0.8], [0.55, 0.65], [0.4, 0.5]]) {
     const pages = keptQuality === 1 ? kept : await Promise.all(kept.map((page) => lighter(page, keptQuality)));
-    const pdf = await pagesToPdf([...pages, ...scans.map((scan) => toA4(scan, turns, scanQuality))]);
+    const pdf = await pagesToPdf([...pages, ...scans.map((scan) => toA4(scan.page, scan.turns, scanQuality))]);
     if (pdf.size <= MAX_SIGNED_BYTES) return pdf;
   }
   throw new SignedPageError("Le document est trop lourd. Reprenez la photo ou choisissez un fichier plus léger.");
