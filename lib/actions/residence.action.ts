@@ -359,7 +359,9 @@ export async function fetchResidenceBySlug(
   try {
     await dbConnect();
 
+    // Read by the public page only: the team's files are never sent to it.
     const residence = await Residence.findOne({ slug })
+      .select("-documents")
       .populate("agent", "firstname lastname email phone")
       .lean();
 

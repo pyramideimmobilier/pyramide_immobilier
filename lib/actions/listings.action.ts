@@ -589,6 +589,7 @@ export async function fetchListings(
 
     const [listings, total] = await Promise.all([
       Listing.find(query)
+        .select(viewer.data ? {} : { documents: 0 }) // the team's files are never sent to visitors
         .sort({ [sortField]: sortDirection })
         .populate("agent", "name firstname lastname email phone")
         .skip(skip)
@@ -728,7 +729,8 @@ export async function fetchListingById(
       ...(!viewer.data ? { isPublished: true } : {}),
     } : {}) }).populate("agent", "firstname lastname email phone");
     if (viewer.data && viewer.data.role !== "VIEWER") query.populate("sellerClient", "firstName lastName phone email");
-    else query.select("-sellerClient");
+    // The files added to a property (title deed, contracts) are for the team: never sent to the public page.
+    else query.select(viewer.data ? "-sellerClient" : "-sellerClient -documents");
     const listing = await query.lean();
 
     if (!listing) {
