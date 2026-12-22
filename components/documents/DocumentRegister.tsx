@@ -3,14 +3,14 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CircleCheck, Download, ExternalLink, FolderOpen, Loader2, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, CircleCheck, Download, ExternalLink, Loader2, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DocumentGenerationForm } from "@/components/documents/DocumentGenerationForm";
 import { SignedPageDialog } from "@/components/documents/SignedPageDialog";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { docxPages, downloadBlob, pagesToPdf, printPages } from "@/lib/documents/print-docx";
 import { pdfPages } from "@/lib/documents/signed-pages";
@@ -101,7 +101,7 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
   const editedTemplate = editing && getTemplateById(editing.templateId);
 
   const tabs: Array<Folder & { count: number }> = [
-    { id: "all", name: "Tous", count: rows.length },
+    { id: "all", name: "Tous les documents", count: rows.length },
     ...folders.map((folder) => ({ ...folder, count: counts.get(folder.id) ?? 0 })).filter((folder) => !own || folder.count),
   ];
   const activeName = tabs.find((tab) => tab.id === active)?.name;
@@ -112,17 +112,17 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
 
   // One main action per document; the rest is in the « … » menu.
   const actions = (row: GeneratedDocumentRow, large = false) => (
-    <div className={cn("flex items-center gap-1.5", large ? "w-full" : "justify-end")}>
+    <div className={cn("flex shrink-0 items-center", large ? "w-full gap-1.5" : "justify-end gap-0.5")}>
       {row.signedAt ? (
-        <Button asChild size={large ? "default" : "sm"} variant="outline" className={cn(large && "h-11 flex-1")}>
+        <Button asChild size={large ? "default" : "sm"} variant="outline" className={cn(large ? "h-11 flex-1" : "pointer-coarse:h-10")}>
           <a href={signedUrl(row)} target="_blank" rel="noopener"><ExternalLink className="size-4" />Ouvrir</a>
         </Button>
       ) : (
-        <Button size={large ? "default" : "sm"} className={cn(large && "h-11 flex-1")} onClick={() => setAdding(row)}><Plus className="size-4" />Ajouter</Button>
+        <Button size={large ? "default" : "sm"} className={cn(large ? "h-11 flex-1" : "pointer-coarse:h-10")} onClick={() => setAdding(row)}><Plus className="size-4" />Ajouter</Button>
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className={cn(large ? "size-11" : "size-8")} disabled={busy === row.id} aria-label={`Autres actions${row.number ? `, N° ${row.number}` : ""}`}>
+          <Button variant="ghost" size="icon" className={cn(large ? "size-11" : "size-8 pointer-coarse:size-10")} disabled={busy === row.id} aria-label={`Autres actions${row.number ? `, N° ${row.number}` : ""}`}>
             {busy === row.id ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
           </Button>
         </DropdownMenuTrigger>
@@ -142,96 +142,120 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
     row.mandateEnd?.state === "expired" && "text-red-600/80 dark:text-red-400/80");
 
   return (
-    <div className="space-y-4">
-      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 lg:grid-cols-6" role="tablist" aria-label="Dossiers de documents">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={active === tab.id}
-            onClick={() => setActive(tab.id)}
-            className={cn(
-              "flex w-36 shrink-0 flex-col items-start gap-2 rounded-xl border p-3 text-left sm:w-auto transition-colors hover:bg-muted/50",
-              active === tab.id && "border-primary bg-primary/5 ring-1 ring-primary",
-            )}
-          >
-            <FolderOpen className={cn("size-5", active === tab.id ? "text-primary" : "text-muted-foreground")} />
-            <span className="line-clamp-2 text-sm font-medium leading-tight">{tab.name}</span>
-            <span className="text-xs text-muted-foreground">{tab.count} document{tab.count > 1 ? "s" : ""}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un client ou un N° de mandat…" className="pl-9" aria-label="Rechercher" />
-        </div>
-        <div role="group" aria-label="Filtrer par signature" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 sm:flex">
-          {statuses.map((item) => (
-            <button key={item.id} type="button" aria-pressed={status === item.id} onClick={() => setStatus(item.id)}
-              className={cn("whitespace-nowrap rounded-md px-1 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none sm:px-3 sm:py-1.5",
-                status === item.id && "bg-background font-medium text-foreground shadow-sm")}>
-              {item.name} <span className="tabular-nums opacity-70">{item.count}</span>
+    <>
+      {/* Phone: small chips to scroll through, then one card per document. */}
+      <div className="space-y-4 sm:hidden">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Type de document">
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" aria-pressed={active === tab.id} onClick={() => setActive(tab.id)}
+              className={cn("h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm text-muted-foreground transition-colors motion-reduce:transition-none",
+                active === tab.id && "border-primary bg-primary text-primary-foreground")}>
+              {tab.id === "all" ? "Tous" : tab.name}
             </button>
           ))}
         </div>
+        <div className="flex flex-col gap-3">
+          <div className="relative w-full max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher un client ou un N° de mandat…" className="pl-9" aria-label="Rechercher" />
+          </div>
+          <div role="group" aria-label="Filtrer par signature" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 sm:flex">
+            {statuses.map((item) => (
+              <button key={item.id} type="button" aria-pressed={status === item.id} onClick={() => setStatus(item.id)}
+                className={cn("whitespace-nowrap rounded-md px-1 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none sm:px-3 sm:py-1.5",
+                  status === item.id && "bg-background font-medium text-foreground shadow-sm")}>
+                {item.name} <span className="tabular-nums opacity-70">{item.count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!visible.length && <p className="rounded-xl border px-3 py-10 text-center text-sm text-muted-foreground">{empty}</p>}
+        <ul className="grid gap-3">
+          {visible.map((row) => (
+            <li key={row.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+              <SignedBadge row={row} />
+              <div className="min-w-0 space-y-1">
+                <p className="font-semibold">{row.templateName}{row.number && ` N° ${row.number}`}</p>
+                <p className="text-sm">{client(row)}</p>
+                {row.listingLabel && <p className="line-clamp-2 text-sm text-muted-foreground">{row.listingLabel}</p>}
+                <p className="text-sm text-muted-foreground">
+                  {dateFormat.format(new Date(row.createdAt))}{!own && row.createdByName && ` · ${row.createdByName}`}
+                  {row.mandateEnd && <> · <span className={endColor(row)}>{row.mandateEnd.label}</span></>}
+                </p>
+              </div>
+              <div className="mt-auto">{actions(row, true)}</div>
+            </li>
+          ))}
+        </ul>
       </div>
 
-      {!visible.length && <p className="rounded-xl border px-3 py-10 text-center text-sm text-muted-foreground">{empty}</p>}
-
-      {/* Phone and tablet: one card per document. */}
-      <ul className={cn("grid gap-3 md:grid-cols-2 min-[1340px]:hidden", !visible.length && "hidden")}>
-        {visible.map((row) => (
-          <li key={row.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-            <SignedBadge row={row} />
-            <div className="min-w-0 space-y-1">
-              <p className="font-semibold">{row.templateName}{row.number && ` N° ${row.number}`}</p>
-              <p className="text-sm">{client(row)}</p>
-              {row.listingLabel && <p className="line-clamp-2 text-sm text-muted-foreground">{row.listingLabel}</p>}
-              <p className="text-sm text-muted-foreground">
-                {dateFormat.format(new Date(row.createdAt))}{!own && row.createdByName && ` · ${row.createdByName}`}
-                {row.mandateEnd && <> · <span className={endColor(row)}>{row.mandateEnd.label}</span></>}
-              </p>
+      {/* Computer and tablet: one bar, then rows. */}
+      <div className="@container hidden sm:block">
+        <div className="overflow-hidden rounded-xl border bg-card">
+          {/* One bar: search, type of document, signature. */}
+          <div className="flex flex-wrap items-center border-b @3xl:flex-nowrap">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Client ou N°…" aria-label="Rechercher un client ou un numéro"
+                className="h-12 w-full bg-transparent pl-10 pr-2 text-base outline-none placeholder:text-muted-foreground focus-visible:bg-muted/40 @3xl:text-sm" />
             </div>
-            <div className="mt-auto">{actions(row, true)}</div>
-          </li>
-        ))}
-      </ul>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="h-12 max-w-[11.5rem] shrink-0 gap-1.5 rounded-none px-3 font-normal @3xl:max-w-none">
+                  <span className="truncate">{activeName}</span><ChevronDown className="size-4 text-muted-foreground" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-64 pointer-coarse:[&_[role=menuitemradio]]:py-2.5">
+                <DropdownMenuRadioGroup value={active} onValueChange={setActive}>
+                  {tabs.map((tab) => (
+                    <DropdownMenuRadioItem key={tab.id} value={tab.id}>
+                      {tab.name}<span className="ml-auto pl-4 text-xs tabular-nums text-muted-foreground">{tab.count}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <div role="group" aria-label="Filtrer par signature" className="flex w-full gap-1 border-t px-2 py-1 @3xl:w-auto @3xl:border-t-0">
+              {statuses.map((item) => (
+                <button key={item.id} type="button" aria-pressed={status === item.id} onClick={() => setStatus(item.id)}
+                  className={cn("flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2.5 motion-reduce:transition-none @3xl:flex-none",
+                    status === item.id && "bg-muted font-medium text-foreground")}>
+                  {item.name} <span className="text-xs tabular-nums opacity-60">{item.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
-      <div className={cn("hidden overflow-x-auto rounded-xl border min-[1340px]:block", !visible.length && "min-[1340px]:hidden")}>
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-            <tr>
-              <th className="px-2.5 py-2">Document</th>
-              <th className="px-2.5 py-2">Client / bien</th>
-              <th className="px-2.5 py-2">{own ? "Date" : "Généré"}</th>
-              <th className="px-2.5 py-2">Signature</th>
-              <th className="px-2.5 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
+          {!visible.length && <p className="px-3 py-12 text-center text-sm text-muted-foreground">{empty}</p>}
+
+          {/* As the width shrinks: first the date and author go, then the client moves under the document. */}
+          <ul className="divide-y">
             {visible.map((row) => (
-              <tr key={row.id} className="hover:bg-muted/30">
-                <td className="px-2.5 py-3">
-                  <p className="font-semibold">{row.templateName}</p>
-                  {row.number && <p className="whitespace-nowrap text-muted-foreground">N° {row.number}</p>}
-                </td>
-                <td className="max-w-40 px-2.5 py-3 2xl:max-w-80">
-                  <p>{client(row)}</p>
-                  {row.listingLabel && <p className="truncate text-muted-foreground" title={row.listingLabel}>{row.listingLabel}</p>}
-                </td>
-                <td className="whitespace-nowrap px-2.5 py-3 text-muted-foreground">
-                  <p>{dateFormat.format(new Date(row.createdAt))}{!own && row.createdByName && ` · ${row.createdByName}`}</p>
-                  {row.mandateEnd && <p className={endColor(row)}>{row.mandateEnd.label}</p>}
-                </td>
-                <td className="px-2.5 py-3"><SignedBadge row={row} /></td>
-                <td className="px-2.5 py-3">{actions(row)}</td>
-              </tr>
+              <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3.5 py-2.5 transition-colors hover:bg-muted/30 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9.5rem_8.75rem] @3xl:py-3 @5xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_9.5rem_8.75rem]">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium leading-snug">{row.templateName}{row.number && <span className="whitespace-nowrap font-normal text-muted-foreground"> {row.number}</span>}</p>
+                  <p className="truncate text-xs text-muted-foreground @3xl:hidden">{client(row)}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @3xl:hidden">
+                    <SignedBadge row={row} />
+                    {row.mandateEnd && row.mandateEnd.state !== "renewed" && endColor(row) && <span className={cn("text-xs", endColor(row))}>{row.mandateEnd.label}</span>}
+                  </div>
+                  {row.mandateEnd && <p className={cn("hidden text-xs text-muted-foreground @3xl:block", endColor(row))}>{row.mandateEnd.label}</p>}
+                </div>
+                <div className="hidden min-w-0 @3xl:block">
+                  <p className="truncate text-sm">{client(row)}</p>
+                  {row.listingLabel && <p className="truncate text-xs text-muted-foreground" title={row.listingLabel}>{row.listingLabel}</p>}
+                </div>
+                <div className="hidden min-w-0 text-xs text-muted-foreground @5xl:block">
+                  <p>{dateFormat.format(new Date(row.createdAt))}</p>
+                  {!own && row.createdByName && <p className="truncate">{row.createdByName}</p>}
+                </div>
+                <div className="hidden @3xl:block"><SignedBadge row={row} /></div>
+                {actions(row)}
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ul>
+        </div>
       </div>
 
       {adding && <SignedPageDialog key={adding.id} row={adding} onClose={() => setAdding(null)} onSaved={() => router.refresh()} />}
@@ -239,6 +263,6 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
         <DocumentGenerationForm key={editing.id} template={editedTemplate} open editing={editing}
           onOpenChange={(open) => { if (!open) setEditing(null); }} onSaved={() => router.refresh()} />
       )}
-    </div>
+    </>
   );
 }
