@@ -35,6 +35,9 @@ function SignedBadge({ row }: { row: GeneratedDocumentRow }) {
   );
 }
 
+/** The columns of the rows and of their titles, on computers. */
+const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3.5 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9.5rem_8.75rem] @5xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_9.5rem_8.75rem]";
+
 /** The register of the gérant (every document), or a user's own documents (`own`). */
 export function DocumentRegister({ rows, folders, own = false }: { rows: GeneratedDocumentRow[]; folders: Folder[]; own?: boolean }) {
   const router = useRouter();
@@ -230,31 +233,42 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
           {!visible.length && <p className="px-3 py-12 text-center text-sm text-muted-foreground">{empty}</p>}
 
           {/* As the width shrinks: first the date and author go, then the client moves under the document. */}
-          <ul className="divide-y">
-            {visible.map((row) => (
-              <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3.5 py-2.5 transition-colors hover:bg-muted/30 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9.5rem_8.75rem] @3xl:py-3 @5xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_9.5rem_8.75rem]">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium leading-snug">{row.templateName}{row.number && <span className="whitespace-nowrap font-normal text-muted-foreground"> {row.number}</span>}</p>
-                  <p className="truncate text-xs text-muted-foreground @3xl:hidden">{client(row)}</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @3xl:hidden">
-                    <SignedBadge row={row} />
-                    {row.mandateEnd && row.mandateEnd.state !== "renewed" && endColor(row) && <span className={cn("text-xs", endColor(row))}>{row.mandateEnd.label}</span>}
+          <div role="table" aria-label="Documents" className={cn(!visible.length && "hidden")}>
+            <div role="rowgroup">
+              <div role="row" className={cn(COLUMNS, "border-b bg-muted/30 py-2 text-xs text-muted-foreground")}>
+                <span role="columnheader"><span className="@3xl:hidden">Document</span><span className="hidden @3xl:inline">Type et N°</span></span>
+                <span role="columnheader" className="hidden @3xl:block">Client et bien</span>
+                <span role="columnheader" className="hidden @5xl:block">{own ? "Date" : "Date, fait par"}</span>
+                <span role="columnheader" className="hidden @3xl:block">État</span>
+                <span role="columnheader"><span className="sr-only">Actions</span></span>
+              </div>
+            </div>
+            <ul role="rowgroup" className="divide-y">
+              {visible.map((row) => (
+                <li key={row.id} role="row" className={cn(COLUMNS, "py-2.5 transition-colors hover:bg-muted/30 @3xl:py-3")}>
+                  <div role="cell" className="min-w-0">
+                    <p className="text-sm font-medium leading-snug">{row.templateName}{row.number && <span className="whitespace-nowrap font-normal text-muted-foreground"> {row.number}</span>}</p>
+                    <p className="truncate text-xs text-muted-foreground @3xl:hidden">{client(row)}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @3xl:hidden">
+                      <SignedBadge row={row} />
+                      {row.mandateEnd && row.mandateEnd.state !== "renewed" && endColor(row) && <span className={cn("text-xs", endColor(row))}>{row.mandateEnd.label}</span>}
+                    </div>
+                    {row.mandateEnd && <p className={cn("hidden text-xs text-muted-foreground @3xl:block", endColor(row))}>{row.mandateEnd.label}</p>}
                   </div>
-                  {row.mandateEnd && <p className={cn("hidden text-xs text-muted-foreground @3xl:block", endColor(row))}>{row.mandateEnd.label}</p>}
-                </div>
-                <div className="hidden min-w-0 @3xl:block">
-                  <p className="truncate text-sm">{client(row)}</p>
-                  {row.listingLabel && <p className="truncate text-xs text-muted-foreground" title={row.listingLabel}>{row.listingLabel}</p>}
-                </div>
-                <div className="hidden min-w-0 text-xs text-muted-foreground @5xl:block">
-                  <p>{dateFormat.format(new Date(row.createdAt))}</p>
-                  {!own && row.createdByName && <p className="truncate">{row.createdByName}</p>}
-                </div>
-                <div className="hidden @3xl:block"><SignedBadge row={row} /></div>
-                {actions(row)}
-              </li>
-            ))}
-          </ul>
+                  <div role="cell" className="hidden min-w-0 @3xl:block">
+                    <p className="truncate text-sm">{client(row)}</p>
+                    {row.listingLabel && <p className="truncate text-xs text-muted-foreground" title={row.listingLabel}>{row.listingLabel}</p>}
+                  </div>
+                  <div role="cell" className="hidden min-w-0 text-xs text-muted-foreground @5xl:block">
+                    <p>{dateFormat.format(new Date(row.createdAt))}</p>
+                    {!own && row.createdByName && <p className="truncate">{row.createdByName}</p>}
+                  </div>
+                  <div role="cell" className="hidden @3xl:block"><SignedBadge row={row} /></div>
+                  <div role="cell">{actions(row)}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       </div>
 
