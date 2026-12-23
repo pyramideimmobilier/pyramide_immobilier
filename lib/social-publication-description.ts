@@ -68,6 +68,48 @@ const propertyWording: Record<
   },
 };
 
+type ClosingKind = "home" | "business" | "warehouse" | "land" | "other";
+
+const closingKinds: Record<string, ClosingKind> = {
+  Appartement: "home",
+  Maison: "home",
+  Villa: "home",
+  Studio: "home",
+  Duplex: "home",
+  Penthouse: "home",
+  Commercial: "business",
+  "Local Commercial": "business",
+  Hangar: "warehouse",
+  Terrain: "land",
+};
+
+/**
+ * The closing sentence fits what the property is for: nobody lives in commercial premises, a hangar or on
+ * bare land, and a tenant is not making an investment. « Autre » is typed by hand, so it stays neutral.
+ */
+const closingSentences: Record<ClosingKind, { sale: string; rental: string }> = {
+  home: {
+    sale: "Une belle opportunité pour une résidence ou un investissement immobilier dans un secteur recherché.",
+    rental: "Une belle opportunité pour vous loger dans un secteur recherché.",
+  },
+  business: {
+    sale: "Une belle opportunité pour votre activité commerciale ou un investissement immobilier dans un secteur recherché.",
+    rental: "Une belle opportunité pour lancer ou développer votre activité dans un secteur recherché.",
+  },
+  warehouse: {
+    sale: "Une belle opportunité pour votre activité professionnelle, le stockage ou un investissement immobilier.",
+    rental: "Une belle opportunité pour votre activité professionnelle ou vos besoins de stockage.",
+  },
+  land: {
+    sale: "Une belle opportunité pour réaliser votre projet ou un investissement immobilier dans un secteur recherché.",
+    rental: "Une belle opportunité pour réaliser votre projet dans un secteur recherché.",
+  },
+  other: {
+    sale: "Une belle opportunité à saisir dans un secteur recherché.",
+    rental: "Une belle opportunité à saisir dans un secteur recherché.",
+  },
+};
+
 export function generateSocialPublicationDescription(
   listing: Pick<ListingInput, "status" | "propertyType" | "propertyTypeCustom" | "location" | "features" | "price"> & { priceLabel?: string; referenceCode?: string }
 ): string {
@@ -82,7 +124,9 @@ export function generateSocialPublicationDescription(
   const district = listing.location.district?.trim() || listing.location.address?.trim();
   const city = listing.location.city?.trim();
   const location = [district, city].filter(Boolean).join(" – ");
-  const action = listing.status === "En Location" ? "met en location" : "met en vente";
+  const isRental = listing.status === "En Location" || listing.status === "Loué";
+  const action = isRental ? "met en location" : "met en vente";
+  const closing = closingSentences[closingKinds[listing.propertyType] ?? "other"][isRental ? "rental" : "sale"];
   // Only what is filled, and only what the type has: no rooms for land or commercial premises, no empty line or « 0 ».
   const rooms = roomFieldsRule(listing.propertyType) !== "hidden";
   const roomCount = rooms ? [listing.features.roomCount, listing.features.bedrooms].find(filledCount) : undefined;
@@ -124,7 +168,7 @@ export function generateSocialPublicationDescription(
     title,
     intro,
     details.join("\n"),
-    "Une belle opportunité pour une résidence ou un investissement immobilier dans un secteur recherché.",
+    closing,
     "Pour plus d’informations ou pour organiser une visite :\n0556 51 00 00 / 0779 07 97 06",
     "PYRAMIDE IMMOBILIER",
   ].join("\n\n");
