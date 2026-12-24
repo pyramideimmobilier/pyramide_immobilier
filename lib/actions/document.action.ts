@@ -12,12 +12,13 @@ import { LEASE_DURATION, MANDATE_DURATION, SIGN_PLACE } from "../documents/agenc
 import { amountInWords } from "../documents/amount-words";
 import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
-import { birthPlaceLabels, clientDetailsPatch, documentClientQuality } from "@/lib/documents/form-values";
+import { birthPlaceLabels, clientDetailsPatch, documentClientQuality, nameCompletes } from "@/lib/documents/form-values";
 import { nextDocumentNumber } from "@/lib/documents/numbering";
+import { buildPhoneKeys, phoneSearchVariants } from "@/lib/phone";
 import { hasPermission } from "@/lib/roleCheck";
 import { isElevatedRole } from "@/constants/values";
 import { Client, GeneratedDocument, Listing, Visit } from "@/models";
-import { isMandate, MANDATE_TEMPLATE_IDS, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
+import { isMandate, MANDATE_TEMPLATE_IDS, OWNER_MANDATE_IDS, mandateEndLabel, mandateRenewalKey, mandateTerm, type MandateState } from "@/lib/mandates";
 import { documentScope } from "@/lib/documents/signed";
 import { recordedFormData, recordedListingRows, type DocumentEditData, type RecordedDocument } from "@/lib/documents/edit-values";
 
@@ -279,6 +280,27 @@ export async function fetchNextMandateNumber(templateId = "mandat-vente"): Promi
   }
 }
 
+type MandateClient = { _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string };
+
+/**
+ * The client file of a mandate filled without choosing a client: the one with the phone typed or, for an owner's
+ * mandate, the owner of the property. A file under another name is somebody else's: it is left alone.
+ */
+async function findMandateClient(templateId: string, data: Record<string, unknown>, listingId: string | undefined, scope: Record<string, unknown>): Promise<MandateClient | null> {
+  const fields = "firstName lastName referenceCode type";
+  const phoneKeys = buildPhoneKeys(...String(data.clientPhone ?? "").split("/"));
+  if (phoneKeys.length) {
+    const variants = phoneKeys.flatMap(phoneSearchVariants);
+    const byPhone = await Client.findOne({ $and: [scope, { $or: [{ phoneKeys: { $in: phoneKeys } }, { phone: { $in: variants } }, { phone2: { $in: variants } }] }] })
+      .select(fields).lean<MandateClient>();
+    if (byPhone) return nameCompletes(byPhone, data) ? byPhone : null;
+  }
+  if (!OWNER_MANDATE_IDS.includes(templateId) || !listingId || !Types.ObjectId.isValid(listingId)) return null;
+  const listing = await Listing.findById(listingId).select("sellerClient").lean<{ sellerClient?: unknown }>();
+  const owner = listing?.sellerClient ? await Client.findOne({ _id: listing.sellerClient, ...scope }).select(fields).lean<MandateClient>() : null;
+  return owner && nameCompletes(owner, data) ? owner : null;
+}
+
 /**
  * Generate a document from a Word template by replacing placeholders
  * Uses docxtemplater for proper placeholder handling
@@ -328,17 +350,23 @@ export async function generateDocument(
     if (template.variables.some((variable) => variable.key === "clientQuality") && !String(data.clientQuality ?? "").trim()) {
       data.clientQuality = documentClientQuality(templateId);
     }
+    let clientId = params.clientId;
+    let linkedByMandate = false;
     let selectedClient: { _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string } | null = null;
     const clientScope = isElevatedRole(user.data.role) ? {} : { $or: [{ assignedAgent: user.data._id }, { createdBy: user.data._id }] };
     // A correction may keep a client this user can no longer update: the document stays linked, the client file is left alone.
-    const sameClient = Boolean(edited?.client && params.clientId === String(edited.client));
-    if (params.clientId && sameClient) {
-      if (hasPermission(user.data.role, "manage_clients")) selectedClient = await Client.findOne({ _id: params.clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
-    } else if (params.clientId) {
-      if (!Types.ObjectId.isValid(params.clientId)) return { success: false, error: { message: "Client invalide." }, status: 400 };
+    const sameClient = Boolean(edited?.client && clientId === String(edited.client));
+    if (clientId && sameClient) {
+      if (hasPermission(user.data.role, "manage_clients")) selectedClient = await Client.findOne({ _id: clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
+    } else if (clientId) {
+      if (!Types.ObjectId.isValid(clientId)) return { success: false, error: { message: "Client invalide." }, status: 400 };
       if (!hasPermission(user.data.role, "manage_clients")) return { success: false, error: { message: "Ce profil ne peut pas mettre à jour une fiche client." }, status: 403 };
-      selectedClient = await Client.findOne({ _id: params.clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
+      selectedClient = await Client.findOne({ _id: clientId, ...clientScope }).select("firstName lastName referenceCode type").lean<{ _id: unknown; firstName?: string; lastName?: string; referenceCode?: string; type?: string }>();
       if (!selectedClient) return { success: false, error: { message: "Client introuvable ou non accessible." }, status: 404 };
+    } else if (isMandate(templateId) && hasPermission(user.data.role, "manage_clients")) {
+      // A mandate typed by hand still belongs to a client file when there is one: its name is completed there.
+      selectedClient = await findMandateClient(templateId, data, params.listingId, clientScope);
+      if (selectedClient) { clientId = String(selectedClient._id); linkedByMandate = true; }
     }
 
     if (template.variables.some((variable) => variable.key === "clientQuality")) data.clientQuality = documentClientQuality(templateId, selectedClient?.type);
@@ -477,20 +505,25 @@ export async function generateDocument(
       const before = clientDetailsPatch(recordedFormData(template, edited));
       for (const key of Object.keys(clientPatch)) if (clientPatch[key] === before[key]) delete clientPatch[key];
     }
+    // The same goes for an older document linked only now: the client file just receives the name.
+    if (edited && linkedByMandate) {
+      for (const key of Object.keys(clientPatch)) if (key !== "firstName" && key !== "lastName") delete clientPatch[key];
+    }
     const clientUpdated = Boolean(client && Object.keys(clientPatch).length);
     const updateClient = async () => {
       if (!clientUpdated) return true;
-      const saved = await Client.updateOne({ _id: params.clientId, ...clientScope }, { $set: clientPatch }, { runValidators: true });
+      const saved = await Client.updateOne({ _id: clientId, ...clientScope }, { $set: clientPatch }, { runValidators: true });
       if (!saved.matchedCount) return false;
       revalidatePath("/dashboard/clients");
-      revalidatePath(`/dashboard/clients/${params.clientId}`);
+      revalidatePath(`/dashboard/clients/${clientId}`);
+      for (const id of listingIds) revalidatePath(`/dashboard/listings/${id}`);
       return true;
     };
     const typedName = [data.clientLastName, data.clientFirstName].filter(Boolean).join(" ") || data.clientFullName;
     const recordedClientName = client ? [data.clientLastName || client.lastName, data.clientFirstName || client.firstName].filter(Boolean).join(" ") || data.clientFullName || client.referenceCode : undefined;
     const content = {
       file: Buffer.from(buffer),
-      client: client || sameClient ? params.clientId : undefined,
+      client: client || sameClient ? clientId : undefined,
       clientName: client ? recordedClientName : sameClient ? typedName || edited?.clientName : (templateData.CLIENT_FULLNAME && templateData.CLIENT_FULLNAME !== template.variables.find((v) => v.key === "clientFullName")?.blank ? templateData.CLIENT_FULLNAME : [templateData.CLIENT_LASTNAME, templateData.CLIENT_FIRSTNAME].filter((v) => v && !/^[.…\s]+$/.test(v)).join(" ") || undefined),
       listing: listing ? String(listing._id) : undefined,
       listings: ordered.map((item) => String(item._id)),

@@ -12,9 +12,12 @@ export const metadata = { title: "Registre des documents | Pyramide" };
 export const dynamic = "force-dynamic";
 
 // The register is the gérant's: other roles get their own documents.
-export default async function DocumentHistoryPage() {
+export default async function DocumentHistoryPage({ searchParams }: { searchParams: Promise<{ document?: string | string[] }> }) {
+  // ?document=…: the page opens on that document (link from a property).
+  const { document } = await searchParams;
+  const documentId = typeof document === "string" ? document : undefined;
   const { data: user } = await getUserBySessionEmail();
-  if (!canSeeDocumentRegister(user?.role)) redirect("/dashboard/documents/mes-documents");
+  if (!canSeeDocumentRegister(user?.role)) redirect(`/dashboard/documents/mes-documents${documentId ? `?document=${encodeURIComponent(documentId)}` : ""}`);
   const result = await fetchGeneratedDocuments();
   const rows = result.success ? result.data ?? [] : [];
   const folders = DOCUMENT_TEMPLATES.map((template) => ({ id: template.id, name: template.name }));
@@ -33,7 +36,7 @@ export default async function DocumentHistoryPage() {
 
       {!result.success && <p role="alert" className="text-sm text-destructive">{result.error?.message ?? "Impossible de charger le registre."}</p>}
 
-      <DocumentRegister rows={rows} folders={folders} />
+      <DocumentRegister key={documentId} documentId={documentId} rows={rows} folders={folders} />
     </div>
   );
 }

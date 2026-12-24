@@ -47,6 +47,15 @@ export function clientDetailsPatch(data: Record<string, unknown>) {
   return patch;
 }
 
+const nameWords = (...parts: unknown[]) => parts.filter((part) => typeof part === "string").join(" ")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** A client file with no name yet, or with part of the name typed (« Karim » for « BENALI Karim »): the same person. */
+export function nameCompletes(client: { firstName?: string; lastName?: string }, data: Record<string, unknown>) {
+  const typed = nameWords(data.clientLastName, data.clientFirstName);
+  return typed.length > 0 && nameWords(client.lastName, client.firstName).every((word) => typed.includes(word));
+}
+
 export function birthPlaceLabels(xml: string, abroad: boolean) {
   return xml.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g, (paragraph) => {
     if (!paragraph.includes("CLIENT_COMMUNE") && !paragraph.includes("CLIENT_WILAYA")) return paragraph;

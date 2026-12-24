@@ -38,9 +38,10 @@ function SignedBadge({ row }: { row: GeneratedDocumentRow }) {
 /** The columns of the rows and of their titles, on computers. */
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3.5 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9.5rem_8.75rem] @5xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_9.5rem_8.75rem]";
 
-/** The register of the gérant (every document), or a user's own documents (`own`). */
-export function DocumentRegister({ rows, folders, own = false }: { rows: GeneratedDocumentRow[]; folders: Folder[]; own?: boolean }) {
+/** The register of the gérant (every document), or a user's own documents (`own`). With `documentId`, only that document is shown first. */
+export function DocumentRegister({ rows, folders, own = false, documentId }: { rows: GeneratedDocumentRow[]; folders: Folder[]; own?: boolean; documentId?: string }) {
   const router = useRouter();
+  const [only, setOnly] = useState(() => rows.some((row) => row.id === documentId) ? documentId : undefined);
   const [active, setActive] = useState("all");
   const [status, setStatus] = useState<Status>("all");
   const [query, setQuery] = useState("");
@@ -57,9 +58,10 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
   const found = useMemo(() => {
     const q = normalize(query.trim());
     return rows.filter((row) =>
+      (!only || row.id === only) &&
       (active === "all" || row.templateId === active) &&
       (!q || [row.number, row.clientName, row.listingLabel].some((value) => normalize(value).includes(q))));
-  }, [rows, active, query]);
+  }, [rows, active, query, only]);
   const signedCount = found.filter((row) => row.signedAt).length;
   const visible = found.filter((row) => status === "all" || Boolean(row.signedAt) === (status === "signed"));
   const statuses: Array<{ id: Status; name: string; count: number }> = [
@@ -146,6 +148,12 @@ export function DocumentRegister({ rows, folders, own = false }: { rows: Generat
 
   return (
     <>
+      {only && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 py-2 pl-4 pr-2 text-sm">
+          <span>Un seul document est affiché.</span>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-10" onClick={() => { setOnly(undefined); router.replace(own ? "/dashboard/documents/mes-documents" : "/dashboard/documents/history", { scroll: false }); }}>Voir tous les documents</Button>
+        </div>
+      )}
       {/* Phone: small chips to scroll through, then one card per document. */}
       <div className="space-y-4 sm:hidden">
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Type de document">
