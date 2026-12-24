@@ -113,7 +113,7 @@ export default function MatchingView({ clients, listings }: Props) {
     setSelectedClientId(clientId);
     setMatchedListings([]);
     startTransition(async () => {
-      const result = await matchClientToListings(clientId, agencyWide);
+      const result = await matchClientToListings(clientId);
       if (result.success) setMatchedListings(result.data ?? []);
     });
   }
@@ -136,10 +136,6 @@ export default function MatchingView({ clients, listings }: Props) {
 
   return (
     <Tabs defaultValue="clients">
-      <label className="mb-4 flex w-fit items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-        <input type="checkbox" checked={agencyWide} onChange={(event) => { setAgencyWide(event.target.checked); setSelectedClientId(null); setSelectedListingId(null); setMatchedListings([]); setMatchedClients([]); }} />
-        Rechercher dans toute l’agence
-      </label>
       <TabsList className="mb-6">
         <TabsTrigger value="clients" className="gap-2">
           <Users className="w-4 h-4" />
@@ -327,6 +323,10 @@ export default function MatchingView({ clients, listings }: Props) {
 
       {/* ── Listings Tab ─────────────────────────────────────────────────── */}
       <TabsContent value="listings">
+        <label className="mb-4 flex w-fit items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+          <input type="checkbox" checked={agencyWide} onChange={(event) => { setAgencyWide(event.target.checked); setSelectedListingId(null); setMatchedClients([]); }} />
+          Rechercher les clients de toute l’agence
+        </label>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Left: listing list */}
           <Card>

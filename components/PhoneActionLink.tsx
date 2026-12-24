@@ -27,11 +27,14 @@ export default function PhoneActionLink({
   className,
   label = phone,
   showIcon = true,
+  asButton = false,
 }: {
   phone: string;
   className?: string;
   label?: string;
   showIcon?: boolean;
+  /** Show a compact "Appeler" button instead of the number. */
+  asButton?: boolean;
 }) {
   const normalized = normalizePhoneKey(phone);
   const whatsappPhone = normalized && /^\d{8,15}$/.test(normalized) ? normalized : undefined;
@@ -39,6 +42,12 @@ export default function PhoneActionLink({
   return (
     <Dialog>
       <DialogTrigger asChild>
+        {asButton ? (
+          <Button type="button" variant="outline" size="sm" className={cn("gap-2", className)}>
+            <Phone className="h-4 w-4" />
+            Appeler
+          </Button>
+        ) : (
         <button
           type="button"
           className={cn(
@@ -49,12 +58,13 @@ export default function PhoneActionLink({
           {showIcon && <Phone className="w-4 h-4 shrink-0" />}
           {label}
         </button>
+        )}
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Contacter ce numéro</DialogTitle>
           <DialogDescription>
-            Choisissez comment contacter {label}.
+            Choisissez comment contacter {asButton ? phone : label}.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 pt-2">

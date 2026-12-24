@@ -165,7 +165,7 @@ export default function ClientsTable({
 
       <TableCell onClick={(e) => e.stopPropagation()}>
         <div className="text-sm">
-          <PhoneActionLink phone={client.phone} />
+          <PhoneActionLink phone={client.phone} asButton />
           {client.email && (
             <p className="text-muted-foreground">{client.email}</p>
           )}
@@ -276,7 +276,7 @@ export default function ClientsTable({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline">{client.referenceCode}</Badge><Badge variant={getClientTypeColor(client)}>{getClientTypeLabel(client)}</Badge><Badge variant="outline">{getLeadSourceLabel(client.leadSource)}</Badge></div>
           <p className="mt-2 truncate font-semibold">{[client.firstName, client.lastName].filter(Boolean).join(" ") || "Client"}</p>
-          <div className="mt-1 text-sm"><PhoneActionLink phone={client.phone} />{client.email && <p className="truncate text-xs text-muted-foreground">{client.email}</p>}</div>
+          <div className="mt-1 text-sm"><PhoneActionLink phone={client.phone} asButton className="my-1" />{client.email && <p className="truncate text-xs text-muted-foreground">{client.email}</p>}</div>
         </div>
         <ClientNotesDialog clientId={client._id} clientName={[client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode} initialNotes={client.extraNotes} preferredLocation={client.preferredLocation} budgetMin={client.budgetMin} budgetMax={client.budgetMax} priceCurrency={client.priceCurrency} wantedPropertyType={client.wantedPropertyType} rooms={client.rooms} clientCreatedAt={client.createdAt} />
       </div>

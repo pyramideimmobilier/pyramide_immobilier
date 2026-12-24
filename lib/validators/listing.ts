@@ -122,6 +122,7 @@ export const listingSchema = z
     isPremium: z.boolean().optional(),
 
     // Seller information
+    sellerProfileKind: z.enum(["INDIVIDUAL", "BROKER"]).optional(),
     sellerFirstName: z.string().optional(),
     sellerLastName: z.string().optional(),
     sellerPhone: z.string().regex(/^\+\d{1,3}\d{7,12}$/, "Numéro invalide (ex: +213XXXXXXXXX)").or(z.literal("")),

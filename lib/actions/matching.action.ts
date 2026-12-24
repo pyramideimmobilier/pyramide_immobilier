@@ -204,10 +204,10 @@ export type MatchedClient = Client & { matchScore: number };
 
 /**
  * Given a BUYER or RENTER client, return up to 8 listings ranked by match score.
+ * The agent's clients are matched with the listings of the whole agency.
  */
 export async function matchClientToListings(
-  clientId: string,
-  agencyWide = false
+  clientId: string
 ): Promise<ActionResponse<MatchedListing[]>> {
   try {
     await dbConnect();
@@ -233,7 +233,6 @@ export async function matchClientToListings(
 
     const listings = await Listing.find({
       status: statusFilter,
-      ...(!agencyWide ? { agent: client.assignedAgent } : {}),
       archived: { $ne: true },
     })
       .select(
