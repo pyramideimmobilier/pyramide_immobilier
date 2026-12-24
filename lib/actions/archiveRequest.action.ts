@@ -87,7 +87,6 @@ async function cancelArchiveRequest(
     revalidatePath(ROUTES.CLIENTS_DASHBOARD);
     revalidatePath(ROUTES.CLIENT_DETAIL(entityId));
     revalidateListingArchive(entityId);
-    revalidatePath(ROUTES.DEMANDES);
 
     return { success: true, status: 200 };
   } catch (error) {
@@ -191,13 +190,12 @@ export async function requestArchive(
 
     revalidatePath(ROUTES.CLIENTS_DASHBOARD);
     revalidateListingArchive(entityId);
-    revalidatePath(ROUTES.DEMANDES);
 
     await notifyManagers({
       type: "ARCHIVE_REQUESTED",
       title: "Demande d'archivage en attente",
       body: "Une demande d'archivage nécessite votre validation.",
-      link: ROUTES.DEMANDES,
+      link: entityType === "CLIENT" ? ROUTES.CLIENT_ARCHIVE_REQUESTS : ROUTES.LISTING_ARCHIVE_REQUESTS,
       relatedEntity: {
         type: entityType === "CLIENT" ? "CLIENT" : "LISTING",
         id: entityId,
@@ -304,7 +302,6 @@ export async function approveArchiveRequest(
     } else {
       revalidateListingArchive(archiveRequest.entityId.toString());
     }
-    revalidatePath(ROUTES.DEMANDES);
 
     await notify({
       recipientId: archiveRequest.requestedBy.toString(),
@@ -379,7 +376,6 @@ export async function rejectArchiveRequest(
     revalidateListingArchive(archiveRequest.entityId.toString());
 
     revalidatePath(ROUTES.CLIENTS_DASHBOARD);
-    revalidatePath(ROUTES.DEMANDES);
 
     await notify({
       recipientId: archiveRequest.requestedBy.toString(),
@@ -402,7 +398,9 @@ export async function rejectArchiveRequest(
 
 /* ─────────────────────── Fetch Pending Requests ─────────────────────── */
 
-export async function fetchPendingArchiveRequests(): Promise<
+export async function fetchPendingArchiveRequests(
+  entityType?: "CLIENT" | "LISTING"
+): Promise<
   ActionResponse<{ requests: IArchiveRequest[]; total: number }>
 > {
   const user = await getUserBySessionEmail();
@@ -422,12 +420,13 @@ export async function fetchPendingArchiveRequests(): Promise<
   try {
     await dbConnect();
 
+    const filter = { status: "PENDING", ...(entityType && { entityType }) };
     const [requests, total] = await Promise.all([
-      ArchiveRequest.find({ status: "PENDING" })
+      ArchiveRequest.find(filter)
         .populate("requestedBy", "firstname lastname role")
         .sort({ createdAt: -1 })
         .lean(),
-      ArchiveRequest.countDocuments({ status: "PENDING" }),
+      ArchiveRequest.countDocuments(filter),
     ]);
 
     const clientIds = requests

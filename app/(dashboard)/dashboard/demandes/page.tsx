@@ -1,111 +1,30 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 
-import {
-  ArchiveRequestItem,
-  ArchiveRequestsList,
-} from "@/components/negotiations/ArchiveRequestsList";
-import {
-  NegotiationRequest,
-  NegotiationRequestsList,
-} from "@/components/negotiations/NegotiationRequestsList";
-import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
+import ROUTES from "@/constants/routes";
 import { fetchPendingNegotiationRequests } from "@/lib/actions/negotiation.action";
 import { fetchPendingArchiveRequests } from "@/lib/actions/archiveRequest.action";
-import ROUTES from "@/constants/routes";
 
-type DemandTab = "all" | "negotiations" | "archive";
-type SearchParams = { tab?: string };
-
-const tabs: { value: DemandTab; label: string }[] = [
-  { value: "all", label: "Toutes" },
-  { value: "negotiations", label: "Négociations" },
-  { value: "archive", label: "Archive" },
-];
-
+/**
+ * The requests page is gone: negotiations are reviewed in Négociations, archive
+ * requests in the archived clients and listings. Older notifications still link
+ * here, so send the gérant to where something is waiting.
+ */
 export default async function DemandesPage({
   searchParams,
 }: {
-  searchParams: Promise<SearchParams>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
-  const params = await searchParams;
-  const activeTab = tabs.some((tab) => tab.value === params.tab)
-    ? (params.tab as DemandTab)
-    : "all";
-  const user = await getUserBySessionEmail();
-  const role = user.data?.role ?? "";
+  const { tab } = await searchParams;
+  if (tab === "negotiations") redirect(ROUTES.NEGOTIATION_REQUESTS);
 
-  if (role !== "ADMIN" && role !== "MANAGER" && role !== "DEVELOPER") {
-    redirect(ROUTES.DASHBOARD);
-  }
-
-  const [negotiationResult, archiveResult] = await Promise.all([
-    fetchPendingNegotiationRequests(),
-    fetchPendingArchiveRequests(),
+  const [negotiations, clientArchives, listingArchives] = await Promise.all([
+    tab === "archive" ? undefined : fetchPendingNegotiationRequests(),
+    fetchPendingArchiveRequests("CLIENT"),
+    fetchPendingArchiveRequests("LISTING"),
   ]);
-  const negotiationRequests = negotiationResult.data?.negotiations ?? [];
-  const archiveRequests = archiveResult.data?.requests ?? [];
-  const negotiationTotal = negotiationResult.data?.total ?? 0;
-  const archiveTotal = archiveResult.data?.total ?? 0;
-  const total = negotiationTotal + archiveTotal;
 
-  return (
-    <section className="container space-y-6 py-6">
-      <p className="text-sm text-muted-foreground">
-        {total} demande{total > 1 ? "s" : ""} en attente
-      </p>
-
-      <div className="flex flex-wrap gap-1 border-b">
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.value;
-          const count =
-            tab.value === "negotiations"
-              ? negotiationTotal
-              : tab.value === "archive"
-                ? archiveTotal
-                : total;
-          const href =
-            tab.value === "all"
-              ? ROUTES.DEMANDES
-              : `${ROUTES.DEMANDES}?tab=${tab.value}`;
-
-          return (
-            <Link
-              key={tab.value}
-              href={href}
-              className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                isActive
-                  ? "border-primary text-primary"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {tab.label} ({count})
-            </Link>
-          );
-        })}
-      </div>
-
-      {(activeTab === "all" || activeTab === "negotiations") && (
-        <div className="space-y-3">
-          {activeTab === "all" && (
-            <h3 className="text-sm font-semibold">Negotiation Requests</h3>
-          )}
-          <NegotiationRequestsList
-            requests={negotiationRequests as unknown as NegotiationRequest[]}
-          />
-        </div>
-      )}
-
-      {(activeTab === "all" || activeTab === "archive") && (
-        <div className="space-y-3">
-          {activeTab === "all" && (
-            <h3 className="text-sm font-semibold">Demandes d’archivage client</h3>
-          )}
-          <ArchiveRequestsList
-            requests={archiveRequests as unknown as ArchiveRequestItem[]}
-          />
-        </div>
-      )}
-    </section>
-  );
+  if ((negotiations?.data?.total ?? 0) > 0) redirect(ROUTES.NEGOTIATION_REQUESTS);
+  if ((clientArchives.data?.total ?? 0) > 0) redirect(ROUTES.CLIENT_ARCHIVE_REQUESTS);
+  if ((listingArchives.data?.total ?? 0) > 0) redirect(ROUTES.LISTING_ARCHIVE_REQUESTS);
+  redirect(tab === "archive" ? ROUTES.CLIENT_ARCHIVE_REQUESTS : ROUTES.NEGOTIATION_REQUESTS);
 }

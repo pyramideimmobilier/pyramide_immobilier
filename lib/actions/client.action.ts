@@ -609,13 +609,12 @@ export async function updateClientQualification(
 
       revalidatePath(ROUTES.CLIENTS_DASHBOARD);
       revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
-      revalidatePath(ROUTES.DEMANDES);
 
       await notifyManagers({
         type: "ARCHIVE_REQUESTED",
         title: "Demande d'archivage client",
         body: "Une demande d'archivage client nécessite votre validation.",
-        link: ROUTES.DEMANDES,
+        link: ROUTES.CLIENT_ARCHIVE_REQUESTS,
         relatedEntity: { type: "CLIENT", id: clientId },
       });
 
@@ -1170,13 +1169,12 @@ export async function archiveClient(
 
     revalidatePath(ROUTES.CLIENTS_DASHBOARD);
     revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
-    revalidatePath(ROUTES.DEMANDES);
 
     await notifyManagers({
       type: "ARCHIVE_REQUESTED",
       title: "Demande d'archivage client",
       body: "Une demande d'archivage client nécessite votre validation.",
-      link: ROUTES.DEMANDES,
+      link: ROUTES.CLIENT_ARCHIVE_REQUESTS,
       relatedEntity: { type: "CLIENT", id: clientId },
     });
 

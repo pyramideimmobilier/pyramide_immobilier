@@ -12,6 +12,12 @@ import ROUTES from "@/constants/routes";
 import { fetchListingAssignees } from "@/lib/actions/users.action";
 import { canManageListingPublication, canValidateListings } from "@/constants/values";
 import { CircleAlert } from "lucide-react";
+import { fetchPendingArchiveRequests } from "@/lib/actions/archiveRequest.action";
+import {
+  PendingArchiveRequests,
+  PendingCountBadge,
+} from "@/components/archive/PendingArchiveRequests";
+import type { ArchiveRequestItem } from "@/components/negotiations/ArchiveRequestsList";
 
 const LISTINGS_PER_PAGE = 15;
 
@@ -197,6 +203,13 @@ export async function ListingsBrowser({
   const canRequestPublication = user.data?.role === "AGENT";
   const canFilterByAgent = !isMine && (canAssignAgent || isAgent);
   const canViewArchives = isMine || !isAgent;
+  // The gérant accepts or refuses archive requests from the archived listings.
+  const canReviewArchives = !isMine && canAccessNewListings(user.data?.role);
+  const archiveRequestsResult = canReviewArchives
+    ? await fetchPendingArchiveRequests("LISTING")
+    : undefined;
+  const archiveRequests = (archiveRequestsResult?.data?.requests ??
+    []) as unknown as ArchiveRequestItem[];
   const assigneesResult = canFilterByAgent
     ? await fetchListingAssignees()
     : undefined;
@@ -271,9 +284,14 @@ export async function ListingsBrowser({
             className={tabClass(isArchiveView)}
           >
             Annonces archivées
+            <PendingCountBadge count={archiveRequests.length} />
           </Link>
         )}
       </div>
+
+      {canReviewArchives && isArchiveView && (
+        <PendingArchiveRequests requests={archiveRequests} entityLabel="biens" />
+      )}
 
       {isNeutreView && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">

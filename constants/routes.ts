@@ -51,7 +51,12 @@ const ROUTES = {
   NEGOTIATIONS: "/dashboard/negotiations",
   DEAL_DONE_NEGOTIATIONS: "/dashboard/negotiations?status=DEAL_DONE",
   NEGOTIATION_DETAIL: (id: string) => `/dashboard/negotiations/${id}`,
+  /** Old address of the requests page: it now sends to where each request is reviewed. */
   DEMANDES: "/dashboard/demandes",
+  // Where the gérant reviews requests
+  CLIENT_ARCHIVE_REQUESTS: "/dashboard/clients?view=archives",
+  LISTING_ARCHIVE_REQUESTS: "/dashboard/listings?view=archives",
+  NEGOTIATION_REQUESTS: "/dashboard/negotiations?status=PENDING_VERIFICATION",
   // Mes biens
   MES_BIENS: "/dashboard/mes-biens",
   // Résidences

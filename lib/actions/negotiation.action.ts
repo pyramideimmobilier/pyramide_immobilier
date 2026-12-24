@@ -383,7 +383,6 @@ export async function openNegotiation(
     });
 
     revalidatePath(ROUTES.NEGOTIATIONS);
-    revalidatePath(ROUTES.DEMANDES);
     revalidatePath(ROUTES.MES_BIENS);
     revalidatePath(ROUTES.LISTING_DETAIL_DASHBOARD(listingId));
     revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
@@ -393,7 +392,7 @@ export async function openNegotiation(
       type: "NEGOTIATION_OPENED",
       title: "Nouvelle négociation à vérifier",
       body: "Une négociation nécessite votre validation avant activation.",
-      link: ROUTES.DEMANDES,
+      link: ROUTES.NEGOTIATION_REQUESTS,
       relatedEntity: { type: "NEGOTIATION", id: negotiation._id.toString() },
     });
 
@@ -498,8 +497,6 @@ export async function approveNegotiation(
         lastContactedAt: now,
       }),
     ]);
-
-    revalidatePath(ROUTES.DEMANDES);
     revalidatePath(ROUTES.NEGOTIATIONS);
     revalidatePath(ROUTES.NEGOTIATION_DETAIL(negotiationId));
     revalidatePath(ROUTES.MES_BIENS);
@@ -593,8 +590,6 @@ export async function rejectNegotiation(
         "blockingRequests.0.managerNote": managerNote,
       },
     });
-
-    revalidatePath(ROUTES.DEMANDES);
     revalidatePath(ROUTES.NEGOTIATIONS);
     revalidatePath(ROUTES.NEGOTIATION_DETAIL(negotiationId));
 

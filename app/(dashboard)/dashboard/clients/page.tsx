@@ -1,5 +1,11 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { fetchPendingArchiveRequests } from "@/lib/actions/archiveRequest.action";
+import {
+  PendingArchiveRequests,
+  PendingCountBadge,
+} from "@/components/archive/PendingArchiveRequests";
+import type { ArchiveRequestItem } from "@/components/negotiations/ArchiveRequestsList";
 import {
   fetchClients,
   fetchClientPipelineCounts,
@@ -131,7 +137,7 @@ export default async function ClientPage({
   const canUsePipeline = canWorkClientPipeline(currentUser.data?.role);
   const isArchiveView = params?.view === "archives";
 
-  const [agentsResult, countsResult, pendingNegotiationVerificationResult] =
+  const [agentsResult, countsResult, pendingNegotiationVerificationResult, archiveRequestsResult] =
     await Promise.all([
       isAdmin
         ? fetchAgents()
@@ -142,7 +148,10 @@ export default async function ClientPage({
       canUsePipeline && !isArchiveView
         ? fetchPendingNegotiationVerificationCount()
         : Promise.resolve({ success: true, data: 0 }),
+      isAdmin ? fetchPendingArchiveRequests("CLIENT") : undefined,
     ]);
+  const archiveRequests = (archiveRequestsResult?.data?.requests ??
+    []) as unknown as ArchiveRequestItem[];
 
   return (
     <section className="container py-6 space-y-6">
@@ -167,8 +176,13 @@ export default async function ClientPage({
             }`}
           >
             Archives
+            <PendingCountBadge count={archiveRequests.length} />
           </Link>
         </div>
+      )}
+
+      {isAdmin && isArchiveView && (
+        <PendingArchiveRequests requests={archiveRequests} entityLabel="clients" />
       )}
 
       {canUsePipeline && !isArchiveView && (
