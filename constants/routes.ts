@@ -31,6 +31,9 @@ const ROUTES = {
   LISTING_EDIT: (id: string) => `/dashboard/listings/${id}/edit`,
   DAILY_REPORT: "/dashboard/daily-report",
   TEAM_REPORT: "/dashboard/team-report",
+  // Following one agent: clients, listings, suivis, visits
+  AGENT_SUPERVISION: "/dashboard/agents",
+  AGENT_SUPERVISION_DETAIL: (agentId: string) => `/dashboard/agents?agentId=${agentId}`,
   // User management
   USERS: "/dashboard/users",
   USER_ADD: "/dashboard/users/add",

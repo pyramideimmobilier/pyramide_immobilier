@@ -17,12 +17,12 @@ interface DashboardStatsProps {
 
 export function DashboardStatsCards({ stats }: DashboardStatsProps) {
   const metrics = [
-    { label: "Nouveaux clients", value: stats.newClients, helper: "ce mois", icon: Users },
-    { label: "Clients qualifiés", value: stats.qualifiedClients, helper: `sur ${stats.totalClients} clients`, icon: UserRoundCheck },
-    { label: "Suivis aujourd’hui", value: stats.todayFollowUps, helper: `${stats.pendingFollowUps} en attente`, icon: CalendarCheck2 },
-    { label: "Suivis complétés", value: stats.completedFollowUpsThisMonth, helper: "ce mois", icon: CircleCheck },
-    { label: "Biens vendus", value: stats.soldListings, helper: `sur ${stats.totalListings} biens`, icon: Building2 },
-    { label: "Biens disponibles", value: stats.activeListings, helper: "actuellement actifs", icon: Building2 },
+    { label: "Nouveaux clients", value: stats.newClients, helper: "ce mois", icon: Users, href: `${ROUTES.CLIENTS_DASHBOARD}?stage=NEW` },
+    { label: "Clients qualifiés", value: stats.qualifiedClients, helper: `sur ${stats.totalClients} clients`, icon: UserRoundCheck, href: `${ROUTES.CLIENTS_DASHBOARD}?stage=QUALIFIED` },
+    { label: "Suivis aujourd’hui", value: stats.todayFollowUps, helper: `${stats.pendingFollowUps} en attente`, icon: CalendarCheck2, href: ROUTES.FOLLOWUPS },
+    { label: "Suivis complétés", value: stats.completedFollowUpsThisMonth, helper: "ce mois", icon: CircleCheck, href: `${ROUTES.FOLLOWUPS}?view=history` },
+    { label: "Biens vendus", value: stats.soldListings, helper: `sur ${stats.totalListings} biens`, icon: Building2, href: ROUTES.SOLD_LISTINGS_DASHBOARD },
+    { label: "Biens disponibles", value: stats.activeListings, helper: "actuellement actifs", icon: Building2, href: ROUTES.LISTINGS_DASHBOARD },
   ];
 
   return (
@@ -39,10 +39,11 @@ export function DashboardStatsCards({ stats }: DashboardStatsProps) {
       <CardContent className="p-0">
         <div className="grid sm:grid-cols-2 xl:grid-cols-1">
           {metrics.map((metric, index) => (
-            <div
+            <Link
               key={metric.label}
+              href={metric.href}
               className={cn(
-                "flex min-h-24 items-center gap-4 border-border/60 px-5 py-4 sm:px-6",
+                "flex min-h-24 items-center gap-4 border-border/60 px-5 py-4 transition-colors hover:bg-muted/40 sm:px-6",
                 index < metrics.length - 1 && "border-b",
                 index >= 4 && "sm:border-b-0",
                 index === 4 && "xl:border-b",
@@ -55,13 +56,13 @@ export function DashboardStatsCards({ stats }: DashboardStatsProps) {
                 <p className="text-sm font-medium">{metric.label}</p>
                 <p className="text-xs text-muted-foreground">{metric.helper}</p>
               </div>
-            </div>
+            </Link>
           ))}
         </div>
         {stats.overdueFollowUps > 0 && (
-          <div className="border-t border-amber-200 bg-amber-50/70 px-5 py-4 text-sm text-amber-900 sm:px-6 dark:border-amber-500/20 dark:bg-amber-950/20 dark:text-amber-200">
+          <Link href={ROUTES.FOLLOWUPS} className="block border-t border-amber-200 bg-amber-50/70 px-5 py-4 text-sm text-amber-900 hover:bg-amber-100/70 sm:px-6 dark:border-amber-500/20 dark:bg-amber-950/20 dark:text-amber-200">
             <strong>{stats.overdueFollowUps} suivi{stats.overdueFollowUps > 1 ? "s" : ""}</strong> nécessite{stats.overdueFollowUps > 1 ? "nt" : ""} votre attention.
-          </div>
+          </Link>
         )}
       </CardContent>
     </Card>

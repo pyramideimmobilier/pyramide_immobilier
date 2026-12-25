@@ -66,7 +66,9 @@ function AgentCard({ data }: { data: AgentPerformance }) {
             <div className="flex items-start justify-between gap-2 mb-3">
               <div className="min-w-0">
                 <h4 className="font-semibold truncate text-base">
-                  {data.agent.name}
+                  <Link href={ROUTES.AGENT_SUPERVISION_DETAIL(data.agent._id)} className="hover:underline">
+                    {data.agent.name}
+                  </Link>
                 </h4>
                 <Badge
                   variant="outline"
@@ -89,7 +91,7 @@ function AgentCard({ data }: { data: AgentPerformance }) {
 
             {/* Agent portfolio */}
             <div className="grid grid-cols-3 gap-3 mb-3">
-              <div className="space-y-1">
+              <Link href={`${ROUTES.AGENT_SUPERVISION_DETAIL(data.agent._id)}&tab=listings`} className="space-y-1 rounded-md transition-colors hover:bg-muted/50">
                 <div className="flex items-center justify-center gap-1">
                   <Building2 className="h-3 w-3 text-muted-foreground" />
                   <span className="text-lg font-bold">
@@ -99,9 +101,9 @@ function AgentCard({ data }: { data: AgentPerformance }) {
                 <p className="text-[10px] text-muted-foreground uppercase text-center">
                   Biens
                 </p>
-              </div>
+              </Link>
 
-              <div className="space-y-1">
+              <Link href={`${ROUTES.AGENT_SUPERVISION_DETAIL(data.agent._id)}&tab=clients`} className="space-y-1 rounded-md transition-colors hover:bg-muted/50">
                 <div className="flex items-center justify-center gap-1">
                   <Users className="h-3 w-3 text-muted-foreground" />
                   <span className="text-lg font-bold">{data.clientsCount}</span>
@@ -109,9 +111,9 @@ function AgentCard({ data }: { data: AgentPerformance }) {
                 <p className="text-[10px] text-muted-foreground uppercase text-center">
                   Clients
                 </p>
-              </div>
+              </Link>
 
-              <div className="space-y-1">
+              <Link href={`${ROUTES.AGENT_SUPERVISION_DETAIL(data.agent._id)}&tab=followups`} className="space-y-1 rounded-md transition-colors hover:bg-muted/50">
                 <div className="flex items-center justify-center gap-1">
                   <Calendar className="h-3 w-3 text-muted-foreground" />
                   <span className="text-lg font-bold">
@@ -121,7 +123,7 @@ function AgentCard({ data }: { data: AgentPerformance }) {
                 <p className="text-[10px] text-muted-foreground uppercase text-center">
                   Suivis
                 </p>
-              </div>
+              </Link>
             </div>
 
             <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-3 text-xs">
@@ -158,12 +160,12 @@ function AgentCard({ data }: { data: AgentPerformance }) {
 
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button asChild size="sm" variant="outline">
-                <Link href={`${ROUTES.LISTINGS_DASHBOARD}?agentId=${data.agent._id}`}>
+                <Link href={`${ROUTES.AGENT_SUPERVISION_DETAIL(data.agent._id)}&tab=listings`}>
                   Voir ses biens <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </Button>
               <Button asChild size="sm" variant="outline">
-                <Link href={`${ROUTES.CLIENTS_DASHBOARD}?agentId=${data.agent._id}`}>
+                <Link href={`${ROUTES.AGENT_SUPERVISION_DETAIL(data.agent._id)}&tab=clients`}>
                   Voir ses clients <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </Button>

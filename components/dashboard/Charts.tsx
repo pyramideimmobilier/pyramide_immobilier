@@ -1,5 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import ROUTES from "@/constants/routes";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -65,6 +68,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export function DashboardCharts({ data }: DashboardChartsProps) {
+  const router = useRouter();
   const { salesData, propertyTypeData, clientStatusData } = data;
   const hasSalesData = salesData.some((item) => item.sales > 0 || item.revenue > 0);
 
@@ -236,7 +240,7 @@ export function DashboardCharts({ data }: DashboardChartsProps) {
       <Card>
         <CardHeader>
           <CardTitle>Clients par Statut</CardTitle>
-          <p className="text-sm text-muted-foreground">État de qualification</p>
+          <p className="text-sm text-muted-foreground">État du client · cliquez sur une barre pour voir la liste</p>
         </CardHeader>
         <CardContent>
           <ResponsiveContainer width="100%" height={380}>
@@ -262,7 +266,17 @@ export function DashboardCharts({ data }: DashboardChartsProps) {
                   STATUS_LABELS[props.payload.status] || props.payload.status,
                 ]}
               />
-              <Bar dataKey="count" radius={[0, 8, 8, 0]}>
+              <Bar
+                dataKey="count"
+                radius={[0, 8, 8, 0]}
+                cursor="pointer"
+                onClick={(entry: { status?: string; payload?: { status?: string } }) => {
+                  const status = entry.status ?? entry.payload?.status;
+                  // Each bar opens the clients in that state.
+                  if (status === "ARCHIVED" || status === "NOT_RELEVANT") router.push(`${ROUTES.CLIENTS_DASHBOARD}?view=archives`);
+                  else if (status) router.push(`${ROUTES.CLIENTS_DASHBOARD}?stage=${status}`);
+                }}
+              >
                 {clientStatusData.map((entry, index) => (
                   <Cell
                     key={`cell-${index}`}

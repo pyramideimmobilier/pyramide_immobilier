@@ -1,6 +1,7 @@
 "use server";
 
 import { NextResponse } from "next/server";
+import { toClientState, type ClientState } from "@/constants/demands";
 import { Types } from "mongoose";
 import dbConnect from "@/lib/mongoose";
 import { Listing, Client, FollowUp, User, Negotiation } from "@/models";
@@ -587,21 +588,11 @@ export async function GET() {
     );
 
     // Clients by status
-    type ClientStatusSafe =
-      | "NEUTRAL"
-      | "NEW"
-      | "QUALIFIED"
-      | "WARM"
-      | "HOT"
-      | "COLD"
-      | "NO_RESPONSE"
-      | "NOT_RELEVANT"
-      | "ARCHIVED";
-
+    // Clients by their own state (older qualification values read as these).
     const clientsByStatus = allClients.reduce<
-      Partial<Record<ClientStatusSafe, number>>
+      Partial<Record<ClientState, number>>
     >((acc, client) => {
-      const status: ClientStatusSafe = client.qualificationStatus ?? "NEW";
+      const status = toClientState(client.qualificationStatus);
 
       acc[status] = (acc[status] ?? 0) + 1;
       return acc;

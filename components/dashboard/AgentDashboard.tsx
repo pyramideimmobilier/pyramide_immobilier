@@ -140,6 +140,7 @@ export function AgentDashboard({
       value: closedDeals.toString(),
       helper: `${closedDealsThisMonth} ce mois`,
       icon: Trophy,
+      href: ROUTES.DEAL_DONE_NEGOTIATIONS,
       className:
         "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300",
     },
@@ -148,6 +149,7 @@ export function AgentDashboard({
       value: `${formatDinars(totalCommission)} DA`,
       helper: `${formatDinars(monthlyCommission)} DA ce mois`,
       icon: CircleDollarSign,
+      href: ROUTES.DEAL_DONE_NEGOTIATIONS,
       className:
         "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300",
     },
@@ -156,6 +158,7 @@ export function AgentDashboard({
       value: activeNegotiations.toString(),
       helper: "Dossiers en cours",
       icon: Handshake,
+      href: `${ROUTES.NEGOTIATIONS}?status=ACTIVE`,
       className:
         "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900/60 dark:bg-violet-950/30 dark:text-violet-300",
     },
@@ -182,43 +185,43 @@ export function AgentDashboard({
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:min-w-[320px]">
-            <div className="rounded-lg border bg-muted/40 p-3">
+            <Link href={`${ROUTES.FOLLOWUPS}?view=history`} className="rounded-lg border bg-muted/40 p-3 transition-colors hover:bg-muted">
               <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-md bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                 <CheckCircle2 className="h-4 w-4" />
               </div>
               <p className="text-2xl font-semibold">{stats.completedToday}</p>
               <p className="text-xs text-muted-foreground">Terminés</p>
-            </div>
-            <div className="rounded-lg border bg-muted/40 p-3">
+            </Link>
+            <Link href={ROUTES.FOLLOWUPS} className="rounded-lg border bg-muted/40 p-3 transition-colors hover:bg-muted">
               <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                 <AlertCircle className="h-4 w-4" />
               </div>
               <p className="text-2xl font-semibold">{stats.pendingToday}</p>
               <p className="text-xs text-muted-foreground">En attente</p>
-            </div>
+            </Link>
           </div>
         </div>
       </div>
 
       {isAssistant ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Card>
+          <Link href={ROUTES.CLIENTS_DASHBOARD}><Card className="h-full transition-colors hover:bg-muted/40">
             <CardContent className="flex items-center gap-4 p-5">
               <div className="rounded-lg bg-blue-500/10 p-3 text-blue-600"><Users className="h-5 w-5" /></div>
               <div><p className="text-2xl font-semibold">{stats.myClients}</p><p className="text-sm text-muted-foreground">Clients enregistrés</p></div>
             </CardContent>
-          </Card>
-          <Card>
+          </Card></Link>
+          <Link href={ROUTES.LISTINGS_DASHBOARD}><Card className="h-full transition-colors hover:bg-muted/40">
             <CardContent className="flex items-center gap-4 p-5">
               <div className="rounded-lg bg-green-500/10 p-3 text-green-600"><Building2 className="h-5 w-5" /></div>
               <div><p className="text-2xl font-semibold">{stats.myListings}</p><p className="text-sm text-muted-foreground">Biens disponibles</p></div>
             </CardContent>
-          </Card>
+          </Card></Link>
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-3">
           {performanceCards.map((metric) => (
-          <Card key={metric.label} className={`border ${metric.className}`}>
+          <Link key={metric.label} href={metric.href}><Card className={`h-full border transition-opacity hover:opacity-90 ${metric.className}`}>
             <CardContent className="p-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
@@ -235,7 +238,7 @@ export function AgentDashboard({
                 </div>
               </div>
             </CardContent>
-          </Card>
+          </Card></Link>
           ))}
         </div>
       )}
