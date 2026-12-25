@@ -44,7 +44,8 @@ function demandStatus(client, openNegotiation) {
   return "COLD";
 }
 
-await mongoose.connect(process.env.MONGODB_URI);
+// Same database as the app (lib/mongoose.ts).
+await mongoose.connect(process.env.MONGODB_URI, { dbName: "Pyramide-Immobilier" });
 const db = mongoose.connection;
 const clients = db.collection("clients");
 const demands = db.collection("demands");
@@ -102,9 +103,23 @@ for await (const client of cursor) {
       );
       counts.negotiationsLinked += linked.modifiedCount;
     }
-    // The client's temperature now reads from its demand.
-    const temperature = status === "HOT" ? "HOT" : status === "COLD" ? "COLD" : undefined;
-    if (temperature) await clients.updateOne({ _id: client._id }, { $set: { clientTemperature: temperature } });
+    // The client's summary now reads from its demand (same rule as lib/demand-summary.ts).
+    // Archived clients keep theirs, as the app does.
+    if (!client.archived) {
+      const pipelineStage =
+        status === "WON" ? "CLOSED"
+        : status === "ABANDONED" ? "LEAD"
+        : status === "IN_NEGOTIATION" || status === "CLOSING" ? "IN_NEGOTIATION"
+        : status === "COLD" ? "FOLLOW_UP"
+        : "ACTIVE_SEARCH";
+      const temperature = status === "HOT" ? "HOT" : status === "COLD" ? "COLD" : undefined;
+      await clients.updateOne(
+        { _id: client._id },
+        temperature
+          ? { $set: { pipelineStage, clientTemperature: temperature } }
+          : { $set: { pipelineStage }, $unset: { clientTemperature: "" } }
+      );
+    }
   } else {
     counts.negotiationsLinked += openNegotiations.length;
   }
