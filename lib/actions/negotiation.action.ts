@@ -33,6 +33,7 @@ import { NegotiationFilters } from "@/types/negotiation";
 import { canManageAgentVisits, isElevatedRole } from "@/constants/values";
 import { Types } from "mongoose";
 import dbConnect from "../mongoose";
+import { findDemandForNegotiation, setDemandStatusForNegotiation } from "../demand-sync";
 import { revalidatePath } from "next/cache";
 import ROUTES from "@/constants/routes";
 import { notify, notifyManagers } from "../notifications/notify";
@@ -257,6 +258,7 @@ export async function openNegotiation(
     listingId,
     clientId,
     visitId,
+    demandId,
     blockHours = 24,
     notes,
     document,
@@ -275,6 +277,9 @@ export async function openNegotiation(
       error: { message: "ID client invalide" },
       status: 400,
     };
+  }
+  if (demandId && !Types.ObjectId.isValid(demandId)) {
+    return { success: false, error: { message: "ID demande invalide" }, status: 400 };
   }
   if (visitId && !Types.ObjectId.isValid(visitId)) {
     return {
@@ -353,6 +358,7 @@ export async function openNegotiation(
       client: clientId,
       agent: user.data._id,
       visit: visitId ?? undefined,
+      demand: (await findDemandForNegotiation({ client: clientId, listing: listingId, demand: demandId })) ?? undefined,
       status: "PENDING_VERIFICATION",
       blockingRequests: [
         {
@@ -493,10 +499,10 @@ export async function approveNegotiation(
         blockedUntil,
       }),
       Client.findByIdAndUpdate(negotiation.client, {
-        pipelineStage: "IN_NEGOTIATION",
         lastContactedAt: now,
       }),
     ]);
+    await setDemandStatusForNegotiation(negotiation, "IN_NEGOTIATION");
     revalidatePath(ROUTES.NEGOTIATIONS);
     revalidatePath(ROUTES.NEGOTIATION_DETAIL(negotiationId));
     revalidatePath(ROUTES.MES_BIENS);
@@ -590,6 +596,7 @@ export async function rejectNegotiation(
         "blockingRequests.0.managerNote": managerNote,
       },
     });
+    await setDemandStatusForNegotiation(negotiation, "back");
     revalidatePath(ROUTES.NEGOTIATIONS);
     revalidatePath(ROUTES.NEGOTIATION_DETAIL(negotiationId));
 
@@ -995,6 +1002,7 @@ export async function beginClosing(
         pipelineStatus: "CLOSING",
       }),
     ]);
+    await setDemandStatusForNegotiation(negotiation, "CLOSING");
 
     revalidatePath(ROUTES.NEGOTIATIONS);
     revalidatePath(ROUTES.NEGOTIATION_DETAIL(negotiationId));
@@ -1301,10 +1309,10 @@ export async function closeDeal(
           $unset: { blockedUntil: "", blockedForClient: "" },
         }),
         Client.findByIdAndUpdate(negotiation.client, {
-          pipelineStage: "CLOSED",
           lastContactedAt: now,
         }),
       ]);
+      await setDemandStatusForNegotiation(negotiation, "WON");
 
       revalidatePath(ROUTES.NEGOTIATIONS);
       revalidatePath(ROUTES.MES_BIENS);
@@ -1422,10 +1430,10 @@ export async function cancelNegotiation(
           $unset: { blockedUntil: "", blockedForClient: "" },
         }),
         Client.findByIdAndUpdate(negotiation.client, {
-          pipelineStage: "ACTIVE_SEARCH",
           lastContactedAt: now,
         }),
       ]);
+      await setDemandStatusForNegotiation(negotiation, "back");
 
       revalidatePath(ROUTES.NEGOTIATIONS);
       revalidatePath(ROUTES.MES_BIENS);

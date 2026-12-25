@@ -45,6 +45,8 @@ export interface INegotiation {
   client: Schema.Types.ObjectId;
   agent: Schema.Types.ObjectId;
   visit?: Schema.Types.ObjectId;
+  /** The client's demand this negotiation answers. */
+  demand?: Schema.Types.ObjectId;
   status: NegotiationStatus;
 
   blockingRequests: IBlockingRequest[];
@@ -118,6 +120,7 @@ const negotiationSchema = new Schema<INegotiation>(
     client: { type: Schema.Types.ObjectId, ref: "Client", required: true },
     agent: { type: Schema.Types.ObjectId, ref: "User", required: true },
     visit: { type: Schema.Types.ObjectId, ref: "Visit" },
+    demand: { type: Schema.Types.ObjectId, ref: "Demand", index: true },
 
     status: {
       type: String,

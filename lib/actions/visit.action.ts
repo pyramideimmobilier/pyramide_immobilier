@@ -1,7 +1,8 @@
 "use server";
 
 import { createVisitInSlot, VisitSlotConflict, withVisitSlotLock } from "@/lib/visit-slot";
-import { CalendarEvent, Visit, Listing, Client, User, FollowUp, Notification } from "@/models";
+import { CalendarEvent, Visit, Listing, Client, User, FollowUp, Notification, Demand } from "@/models";
+import { findDemandForNegotiation, syncClientFromDemands } from "../demand-sync";
 import { createHash } from "node:crypto";
 import { IVisit } from "@/models/visit.model";
 import { IClient } from "@/models/client.model";
@@ -348,7 +349,10 @@ export async function completeVisit(
         .select("clientTemperature pipelineStage")
         .lean<Pick<IClient, "clientTemperature" | "pipelineStage">>();
 
-      const nextClientStage = (() => {
+      // A client with demands: the visit warms the demand it answers, and the
+      // client's stage follows its demands. Older records keep the stage rule.
+      const hasDemands = Boolean(await Demand.exists({ client: clientId }));
+      const nextClientStage = hasDemands ? undefined : (() => {
         if (client?.pipelineStage === "CLOSED") return "CLOSED";
         if (outcome === "INTERESTED") return "IN_NEGOTIATION";
         if (outcome === "NOT_INTERESTED") {
@@ -375,6 +379,13 @@ export async function completeVisit(
         lastContactedAt: completed.completedAt,
         ...(nextClientStage ? { pipelineStage: nextClientStage } : {}),
       });
+      if (hasDemands && outcome === "INTERESTED") {
+        const demandId = await findDemandForNegotiation({ client: clientId, listing: visit.listing?.toString() });
+        if (demandId) {
+          await Demand.updateOne({ _id: demandId, status: { $in: ["COLD", "LUKEWARM"] } }, { $set: { status: "HOT" } });
+          await syncClientFromDemands(clientId);
+        }
+      }
       if (visit.status === "SCHEDULED" && !options?.skipReportFollowUp) {
         await FollowUp.create({
           listing: visit.listing,

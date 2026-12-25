@@ -1,6 +1,7 @@
 "use server";
 
 import dbConnect from "../mongoose";
+import { withMainDemandCriteria } from "@/lib/demand-sync";
 import { createVisitInSlot, VisitSlotConflict } from "@/lib/visit-slot";
 import { Client, FollowUp, Listing } from "@/models";
 import action from "../handlers/action";
@@ -420,10 +421,22 @@ export async function fetchAllFollowUps(
       FollowUp.countDocuments(query),
     ]);
 
+    // Each follow-up shows what its client looks for, taken from the client's main demand.
+    const populatedClients = followUps
+      .map((f) => f.client as unknown as { _id: unknown } | null)
+      .filter((c): c is { _id: unknown } => Boolean(c && typeof c === "object" && "_id" in c));
+    const withCriteria = new Map(
+      (await withMainDemandCriteria(populatedClients)).map((c) => [String(c._id), c])
+    );
+    const followUpsWithCriteria = followUps.map((f) => {
+      const c = f.client as unknown as { _id?: unknown } | null;
+      return c?._id ? { ...f, client: withCriteria.get(String(c._id)) ?? c } : f;
+    });
+
     return {
       success: true,
       data: {
-        followUps: JSON.parse(JSON.stringify(followUps)),
+        followUps: JSON.parse(JSON.stringify(followUpsWithCriteria)),
         total,
       },
       status: 200,

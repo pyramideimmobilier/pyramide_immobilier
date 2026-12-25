@@ -1,4 +1,4 @@
-import { fetchClients } from "@/lib/actions/client.action";
+import { fetchOpenDemandsForAgent } from "@/lib/actions/demand.action";
 import { fetchListings } from "@/lib/actions/listings.action";
 import MatchingView from "@/components/matching/MatchingView";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
@@ -13,19 +13,13 @@ export default async function MatchingPage({ searchParams }: { searchParams: Pro
   const selectedAgentId = isAdmin ? agentId : user.data?._id?.toString();
   const agentsResult = isAdmin ? await fetchListingAssignees() : undefined;
   const [clientsResult, listingsResult] = await Promise.all([
-    selectedAgentId ? fetchClients({ limit: 100, agentId: selectedAgentId }) : Promise.resolve({ success: true, data: { clients: [], total: 0 } }),
+    selectedAgentId ? fetchOpenDemandsForAgent(selectedAgentId) : Promise.resolve({ success: true, data: [] }),
     selectedAgentId ? fetchListings({ limit: 100, agentId: selectedAgentId, assignedToCurrentUser: !isAdmin }) : Promise.resolve({ success: true, data: [] }),
   ]);
 
-  const allClients = clientsResult.success
-    ? (clientsResult.data?.clients ?? [])
-    : [];
+  // One row per open demand of the agent's clients.
+  const matchableClients = clientsResult.success ? (clientsResult.data ?? []) : [];
   const allListings = listingsResult.success ? (listingsResult.data ?? []) : [];
-
-  // Only buyers and renters have meaningful matching
-  const matchableClients = allClients.filter(
-    (c) => c.type === "BUYER" || c.type === "RENTER"
-  );
 
   // Only active listings can be matched
   const activeListings = allListings.filter(

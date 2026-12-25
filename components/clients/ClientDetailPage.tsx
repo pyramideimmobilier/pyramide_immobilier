@@ -32,7 +32,8 @@ import {
 } from "@/components/ui/dialog";
 
 import ROUTES from "@/constants/routes";
-import { CLIENT_QUALIFICATIONS, getLeadSourceLabel } from "@/constants/values";
+import { getLeadSourceLabel } from "@/constants/values";
+import { getClientState } from "@/constants/demands";
 import { archiveClient, restoreClient } from "@/lib/actions/client.action";
 import { cancelClientArchiveRequest } from "@/lib/actions/archiveRequest.action";
 import type { ClientDealDoneSummary } from "@/lib/actions/negotiation.action";
@@ -71,6 +72,8 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 interface ClientDetailPageProps {
   client: Client;
+  /** The client's demands, shown under the header. */
+  demandsSlot?: React.ReactNode;
   followUps: FollowUp[];
   dealDone?: ClientDealDoneSummary | null;
   canArchiveDirectly?: boolean;
@@ -78,6 +81,7 @@ interface ClientDetailPageProps {
 
 export default function ClientDetailPage({
   client,
+  demandsSlot,
   followUps,
   dealDone,
   canArchiveDirectly = false,
@@ -87,9 +91,7 @@ export default function ClientDetailPage({
   const [archiveReason, setArchiveReason] = useState("");
   const [isWorking, setIsWorking] = useState(false);
 
-  const qualificationLabel =
-    CLIENT_QUALIFICATIONS.find((q) => q.value === client.qualificationStatus)
-      ?.label ?? client.qualificationStatus;
+  const clientState = getClientState(client.qualificationStatus);
   const archiveReasonId = `archiveReason-${client._id}`;
   const archiveRequesterName = client.archiveRequestedBy
     ? [
@@ -204,7 +206,7 @@ export default function ClientDetailPage({
           <Badge variant="outline">{client.referenceCode}</Badge>
           <Badge>{client.profileKind === "BROKER" ? "Courtier immobilier" : TYPE_LABELS[client.type]}</Badge>
           <Badge variant="outline">Source : {getLeadSourceLabel(client.leadSource)}{client.leadSourceDetails ? ` · ${client.leadSourceDetails}` : ""}</Badge>
-          <Badge variant="secondary">{qualificationLabel}</Badge>
+          <Badge variant="outline" className={clientState.className}>{clientState.label}</Badge>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -344,6 +346,8 @@ export default function ClientDetailPage({
           </div>
         </div>
       )}
+
+      {demandsSlot}
 
       {/* Edit Form */}
       {client.documentIdentity && <Card>

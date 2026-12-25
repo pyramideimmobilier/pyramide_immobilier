@@ -17,6 +17,7 @@ import ReferenceCounter from "./referenceCounter.model";
 import Residence from "./residence.model";
 import GeneratedDocument from "./generatedDocument.model";
 import DocumentCounter from "./documentCounter.model";
+import Demand from "./demand.model";
 
 export {
   Account,
@@ -38,4 +39,5 @@ export {
   Residence,
   GeneratedDocument,
   DocumentCounter,
+  Demand,
 };

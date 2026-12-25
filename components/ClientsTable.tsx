@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock3, ListPlus, Loader2, X } from "lucide-react";
+import { Clock3, Handshake, ListPlus, Loader2, MapPin, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Table,
@@ -17,7 +17,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "./ui/card";
 import ClientAgentSelect from "./ClientAgentSelect";
-import ClientQualificationAndNegotiationSelect from "./ClientQualificationAndNegotiationSelect";
+import ClientStateSelect from "./clients/ClientStateSelect";
+import { DemandStatusBadge } from "./clients/ClientDemandsSection";
+import { OpenNegotiationDialog } from "./negotiations/OpenNegotiationDialog";
+import {
+  describeDemandBudget,
+  describeDemandProperty,
+  getClientState,
+  getDemandStatus,
+  getDemandTypeLabel,
+} from "@/constants/demands";
 import ClientNotesDialog from "./clients/ClientNotesDialog";
 import ROUTES from "@/constants/routes";
 import type { NegotiationListingOption } from "@/lib/actions/negotiation.action";
@@ -55,47 +64,6 @@ const getClientTypeLabel = (client: Client) =>
 const getClientTypeColor = (client: Client) =>
   client.profileKind === "BROKER" ? "outline" as const : TYPE_COLORS[client.type];
 
-const PIPELINE_STATUS_LABELS: Record<string, string> = {
-  NEUTRAL: "Neutre",
-  NEW: "Nouveau",
-  QUALIFIED: "Nouveau",
-  WARM: "Très chaud",
-  HOT: "Chaud",
-  COLD: "Froid",
-  NO_RESPONSE: "N'a pas répondu",
-  NOT_RELEVANT: "Non pertinent",
-  ARCHIVED: "Archivé",
-  IN_NEGOTIATION: "En négociation",
-  CLOSED: "Closing",
-};
-
-const PIPELINE_STATUS_VARIANTS: Record<
-  string,
-  "default" | "secondary" | "outline"
-> = {
-  NEUTRAL: "outline",
-  NEW: "default",
-  QUALIFIED: "default",
-  WARM: "default",
-  HOT: "secondary",
-  COLD: "outline",
-  NO_RESPONSE: "secondary",
-  NOT_RELEVANT: "secondary",
-  ARCHIVED: "outline",
-  IN_NEGOTIATION: "secondary",
-  CLOSED: "default",
-};
-
-function getPipelineStatusKey(client: Client) {
-  if (client.pipelineStage === "IN_NEGOTIATION") {
-    return "IN_NEGOTIATION";
-  }
-  if (client.pipelineStage === "CLOSED") {
-    return "CLOSED";
-  }
-  return client.qualificationStatus ?? "NEUTRAL";
-}
-
 export default function ClientsTable({
   clients,
   agents = [],
@@ -122,6 +90,63 @@ export default function ClientsTable({
     (client) => client.hasPendingArchiveRequest
   );
   const columnCount = canAssignAgent ? 8 : 7;
+  const [negotiationFor, setNegotiationFor] = useState<{ clientId: string; demandId?: string } | null>(null);
+
+  /** The client's most advanced open demand, and how many others it has. */
+  const mainDemand = (client: Client) => {
+    const open = (client.demands ?? []).filter((d) => getDemandStatus(d.status).open);
+    return { main: open[0], others: open.length - 1 };
+  };
+
+  const renderDemand = (client: Client) => {
+    const { main, others } = mainDemand(client);
+    if (!main) {
+      return <span className="text-xs text-muted-foreground">Aucune demande en cours</span>;
+    }
+    return (
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <DemandStatusBadge status={main.status} className="text-[10px]" />
+          <span className="text-sm font-medium">
+            {getDemandTypeLabel(main.type)} · {describeDemandProperty(main)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          {(main.city || main.preferredLocation) && (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3 w-3" />
+              {[main.city, main.preferredLocation].filter(Boolean).join(" · ")}
+            </span>
+          )}
+          <span>{describeDemandBudget(main)}</span>
+          {others > 0 && (
+            <span className="font-medium text-foreground">
+              +{others} autre{others > 1 ? "s" : ""} demande{others > 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const canNegotiate = (client: Client) => {
+    const { main } = mainDemand(client);
+    return canQualifyClient && !client.hasPendingArchiveRequest && main && main.status !== "IN_NEGOTIATION" && main.status !== "CLOSING";
+  };
+
+  const renderState = (client: Client) =>
+    canQualifyClient ? (
+      <ClientStateSelect
+        clientId={client._id}
+        qualificationStatus={client.qualificationStatus}
+        canUseRestrictedStatuses={userRole === "ADMIN" || userRole === "DEVELOPER"}
+        canArchiveDirectly={userRole === "ADMIN"}
+      />
+    ) : (
+      <Badge variant="outline" className={getClientState(client.qualificationStatus).className}>
+        {getClientState(client.qualificationStatus).label}
+      </Badge>
+    );
 
   const handleCancelArchiveRequest = async (clientId: string) => {
     setCancelingClientId(clientId);
@@ -160,17 +185,16 @@ export default function ClientsTable({
       </TableCell>
 
       <TableCell>
-        <div className="flex flex-col items-start gap-1"><Badge variant={getClientTypeColor(client)}>{getClientTypeLabel(client)}</Badge><Badge variant="outline" className="text-[10px]">{getLeadSourceLabel(client.leadSource)}</Badge></div>
-      </TableCell>
-
-      <TableCell onClick={(e) => e.stopPropagation()}>
-        <div className="text-sm">
-          <PhoneActionLink phone={client.phone} asButton />
-          {client.email && (
-            <p className="text-muted-foreground">{client.email}</p>
-          )}
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <span className="font-medium">{[client.firstName, client.lastName].filter(Boolean).join(" ") || "Client"}</span>
+          <div className="flex flex-wrap gap-1">
+            {client.profileKind === "BROKER" && <Badge variant={getClientTypeColor(client)} className="text-[10px]">{getClientTypeLabel(client)}</Badge>}
+            <Badge variant="outline" className="text-[10px]">{getLeadSourceLabel(client.leadSource)}</Badge>
+          </div>
         </div>
       </TableCell>
+
+      <TableCell className="max-w-[360px]">{renderDemand(client)}</TableCell>
 
       <TableCell className="text-muted-foreground text-sm">
         {formatDate(client.createdAt)}
@@ -214,24 +238,8 @@ export default function ClientsTable({
               </Button>
             )}
           </div>
-        ) : canQualifyClient ? (
-          <ClientQualificationAndNegotiationSelect
-            clientId={client._id}
-            qualificationStatus={client.qualificationStatus}
-            pipelineStage={client.pipelineStage}
-            listings={negotiationListings}
-            canUseRestrictedStatuses={userRole === "ADMIN" || userRole === "DEVELOPER"}
-            canArchiveDirectly={userRole === "ADMIN"}
-          />
         ) : (
-          <Badge
-            variant={
-              PIPELINE_STATUS_VARIANTS[getPipelineStatusKey(client)] ||
-              "outline"
-            }
-          >
-            {PIPELINE_STATUS_LABELS[getPipelineStatusKey(client)] || "Neutre"}
-          </Badge>
+          renderState(client)
         )}
       </TableCell>
 
@@ -243,29 +251,43 @@ export default function ClientsTable({
             client.referenceCode
           }
           initialNotes={client.extraNotes}
-          preferredLocation={client.preferredLocation}
-          budgetMin={client.budgetMin}
-          budgetMax={client.budgetMax}
-          priceCurrency={client.priceCurrency}
-          wantedPropertyType={client.wantedPropertyType}
-          rooms={client.rooms}
+          preferredLocation={mainDemand(client).main?.preferredLocation}
+          budgetMin={mainDemand(client).main?.budgetMin}
+          budgetMax={mainDemand(client).main?.budgetMax}
+          priceCurrency={mainDemand(client).main?.priceCurrency}
+          wantedPropertyType={mainDemand(client).main?.wantedPropertyType}
+          rooms={mainDemand(client).main?.rooms}
           clientCreatedAt={client.createdAt}
         />
       </TableCell>
 
       <TableCell onClick={(e) => e.stopPropagation()}>
-        <Button
-          asChild
-          size="sm"
-          variant="outline"
-          className="h-8 gap-1.5 whitespace-nowrap"
-          title="Ajouter un suivi"
-        >
-          <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
-            <ListPlus className="h-4 w-4" />
-            Ajouter suivi
-          </Link>
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <PhoneActionLink phone={client.phone} asButton className="h-8" />
+          {canNegotiate(client) && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5"
+              title="Ouvrir une négociation"
+              onClick={() => setNegotiationFor({ clientId: client._id, demandId: mainDemand(client).main?._id })}
+            >
+              <Handshake className="h-4 w-4" />
+            </Button>
+          )}
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5 whitespace-nowrap"
+            title="Ajouter un suivi"
+          >
+            <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
+              <ListPlus className="h-4 w-4" />
+              Suivi
+            </Link>
+          </Button>
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -276,18 +298,20 @@ export default function ClientsTable({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline">{client.referenceCode}</Badge><Badge variant={getClientTypeColor(client)}>{getClientTypeLabel(client)}</Badge><Badge variant="outline">{getLeadSourceLabel(client.leadSource)}</Badge></div>
           <p className="mt-2 truncate font-semibold">{[client.firstName, client.lastName].filter(Boolean).join(" ") || "Client"}</p>
-          <div className="mt-1 text-sm"><PhoneActionLink phone={client.phone} asButton className="my-1" />{client.email && <p className="truncate text-xs text-muted-foreground">{client.email}</p>}</div>
+          {client.email && <p className="truncate text-xs text-muted-foreground">{client.email}</p>}
+          <div className="mt-2">{renderDemand(client)}</div>
         </div>
-        <ClientNotesDialog clientId={client._id} clientName={[client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode} initialNotes={client.extraNotes} preferredLocation={client.preferredLocation} budgetMin={client.budgetMin} budgetMax={client.budgetMax} priceCurrency={client.priceCurrency} wantedPropertyType={client.wantedPropertyType} rooms={client.rooms} clientCreatedAt={client.createdAt} />
+        <ClientNotesDialog clientId={client._id} clientName={[client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode} initialNotes={client.extraNotes} preferredLocation={mainDemand(client).main?.preferredLocation} budgetMin={mainDemand(client).main?.budgetMin} budgetMax={mainDemand(client).main?.budgetMax} priceCurrency={mainDemand(client).main?.priceCurrency} wantedPropertyType={mainDemand(client).main?.wantedPropertyType} rooms={mainDemand(client).main?.rooms} clientCreatedAt={client.createdAt} />
       </div>
       <div className="mt-3 space-y-2 border-t pt-3">
         <p className="text-xs text-muted-foreground">
           Client ajouté le {formatDate(client.createdAt)}
         </p>
-        {client.hasPendingArchiveRequest ? <div className="flex flex-wrap items-center gap-2"><Badge className="border-amber-300 bg-amber-100 text-amber-800"><Clock3 className="mr-1 size-3" />Archivage en attente</Badge>{client.canCancelPendingArchiveRequest && <Button size="sm" variant="outline" disabled={cancelingClientId === client._id} onClick={() => handleCancelArchiveRequest(client._id)}>{cancelingClientId === client._id ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />} Annuler</Button>}</div> : canQualifyClient ? <ClientQualificationAndNegotiationSelect clientId={client._id} qualificationStatus={client.qualificationStatus} pipelineStage={client.pipelineStage} listings={negotiationListings} canUseRestrictedStatuses={userRole === "ADMIN" || userRole === "DEVELOPER"} canArchiveDirectly={userRole === "ADMIN"} /> : <Badge variant={PIPELINE_STATUS_VARIANTS[getPipelineStatusKey(client)] || "outline"}>{PIPELINE_STATUS_LABELS[getPipelineStatusKey(client)] || "Neutre"}</Badge>}
+        {client.hasPendingArchiveRequest ? <div className="flex flex-wrap items-center gap-2"><Badge className="border-amber-300 bg-amber-100 text-amber-800"><Clock3 className="mr-1 size-3" />Archivage en attente</Badge>{client.canCancelPendingArchiveRequest && <Button size="sm" variant="outline" disabled={cancelingClientId === client._id} onClick={() => handleCancelArchiveRequest(client._id)}>{cancelingClientId === client._id ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />} Annuler</Button>}</div> : renderState(client)}
         {canAssignAgent && <ClientAgentSelect clientId={client._id} agents={agents} value={client.assignedAgent?._id} />}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <PhoneActionLink phone={client.phone} asButton className="w-full" />
         <Button variant="outline" size="sm" asChild><Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}><ListPlus className="h-4 w-4" />Suivi</Link></Button>
         <Button size="sm" onClick={() => window.open(ROUTES.CLIENT_DETAIL(client._id), "_blank")}>Ouvrir</Button>
       </div>
@@ -306,17 +330,15 @@ export default function ClientsTable({
           <TableHeader>
             <TableRow>
               <TableHead>Code</TableHead>
-              {/* <TableHead>Client</TableHead> */}
-              <TableHead>Type</TableHead>
-              {/* <TableHead>Ville</TableHead> */}
-              <TableHead>Contact</TableHead>
+              <TableHead>Client</TableHead>
+              <TableHead>Demande</TableHead>
               <TableHead>Créé le</TableHead>
               {canAssignAgent && (
                 <TableHead className="w-[190px] text-center">Agent</TableHead>
               )}
-              <TableHead>Étape du parcours</TableHead>
+              <TableHead>État</TableHead>
               <TableHead>C.R.</TableHead>
-              <TableHead>Suivi</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -342,6 +364,15 @@ export default function ClientsTable({
           </TableBody>
         </Table>
       </CardContent>
+      {negotiationFor && (
+        <OpenNegotiationDialog
+          clientId={negotiationFor.clientId}
+          demandId={negotiationFor.demandId}
+          listings={negotiationListings}
+          open
+          onOpenChange={(open) => !open && setNegotiationFor(null)}
+        />
+      )}
     </Card>
   );
 }

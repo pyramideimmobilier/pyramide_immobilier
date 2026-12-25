@@ -1,9 +1,10 @@
 "use server";
 
-import { ArchiveRequest, Client, FollowUp, ReferenceCounter, User } from "@/models";
+import { ArchiveRequest, Client, Demand, Listing, ReferenceCounter, User } from "@/models";
+import { syncClientFromDemands } from "../demand-sync";
+import { OPEN_DEMAND_STATUSES, isDemandType, toClientState } from "@/constants/demands";
 import {
   IClient,
-  PipelineStage,
   QualificationStatus,
 } from "@/models/client.model";
 
@@ -66,85 +67,18 @@ import { revalidatePath } from "next/cache";
 import ROUTES from "@/constants/routes";
 import { notify, notifyManagers } from "../notifications/notify";
 
-const AUTO_PIPELINE_STAGES = [
-  "PHASE_1_REVIEW",
-  "PHASE_2_REVIEW",
-  "IN_NEGOTIATION",
-  "CLOSED",
-  "ARCHIVED",
-] as const;
 
-function stageFilterForQualificationStage(stage: PipelineStage) {
-  if (stage === "LEAD") {
-    return {
-      $and: [
-        {
-          $or: [
-            { pipelineStage: "LEAD" },
-            { pipelineStage: { $exists: false } },
-            { pipelineStage: null },
-          ],
-        },
-        { qualificationStatus: { $nin: ["QUALIFIED", "WARM", "HOT", "COLD"] } },
-        { clientTemperature: { $nin: ["WARM", "HOT", "COLD"] } },
-      ],
-    };
-  }
+type IDemandDoc = import("@/models/demand.model").IDemand;
 
-  if (stage === "ACTIVE_SEARCH") {
-    return {
-      $and: [
-        { pipelineStage: { $nin: AUTO_PIPELINE_STAGES } },
-        {
-          $or: [
-            { qualificationStatus: { $in: ["WARM", "HOT"] } },
-            {
-              $and: [
-                { clientTemperature: { $in: ["WARM", "HOT"] } },
-                { qualificationStatus: { $ne: "COLD" } },
-              ],
-            },
-            {
-              $and: [
-                { pipelineStage: "ACTIVE_SEARCH" },
-                { qualificationStatus: { $ne: "COLD" } },
-                { clientTemperature: { $ne: "COLD" } },
-              ],
-            },
-          ],
-        },
-      ],
-    };
-  }
-
-  if (stage === "FOLLOW_UP") {
-    return {
-      $and: [
-        { pipelineStage: { $nin: AUTO_PIPELINE_STAGES } },
-        {
-          $or: [
-            { qualificationStatus: "COLD" },
-            {
-              $and: [
-                { clientTemperature: "COLD" },
-                { qualificationStatus: { $ne: "HOT" } },
-              ],
-            },
-            {
-              $and: [
-                { pipelineStage: "FOLLOW_UP" },
-                { qualificationStatus: { $ne: "HOT" } },
-                { clientTemperature: { $ne: "HOT" } },
-              ],
-            },
-          ],
-        },
-      ],
-    };
-  }
-
-  return { pipelineStage: stage };
+/** Clients in one state, older qualification values included. */
+function clientStateFilter(value?: string): FilterQuery<Client> | null {
+  if (value === "NEW") return { qualificationStatus: { $in: ["NEW", "NEUTRAL", "NO_RESPONSE", null] } };
+  if (value === "QUALIFIED") return { qualificationStatus: { $in: ["QUALIFIED", "WARM", "HOT", "COLD"] } };
+  if (value === "NOT_RELEVANT") return { qualificationStatus: "NOT_RELEVANT" };
+  if (value === "ARCHIVED") return { qualificationStatus: "ARCHIVED" };
+  return null;
 }
+
 
 export async function createClient(
   params: ClientInput
@@ -244,7 +178,7 @@ export async function createClient(
         const referenceCode = `${prefix}-${String(counter.sequence).padStart(5, "0")}`;
 
         client = await Client.create({
-          ...validationResult.params,
+          ...withoutDemandCriteria(validationResult.params),
           referenceCode,
           qualificationStatus: "NEW",
           archived: false,
@@ -274,6 +208,19 @@ export async function createClient(
       throw new Error("Échec de la création du client");
     }
 
+    // The criteria entered with the client become its first demand.
+    if (isDemandType(type) && validationResult.params.profileKind !== "BROKER") {
+      await Demand.create({
+        ...demandCriteriaFrom(validationResult.params),
+        type,
+        client: client._id,
+        agent: assignedAgent ?? user.data._id,
+        createdBy: user.data._id,
+        status: "COLD",
+      });
+      await syncClientFromDemands(client._id);
+    }
+
     return {
       success: true,
       data: JSON.parse(JSON.stringify(client)),
@@ -282,6 +229,26 @@ export async function createClient(
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }
+}
+
+// What the client is looking for lives on its demands, not on the client.
+const DEMAND_CRITERIA_KEYS = [
+  "budgetMin", "budgetMax", "priceCurrency", "wantedArea", "wantedAreaMin", "city",
+  "wantedPropertyType", "wantedLayoutNotation", "rooms", "roomsMax", "furnished",
+  "floorMin", "floorMax", "preferredLocation",
+] as const;
+
+function demandCriteriaFrom(params: Record<string, unknown>) {
+  return Object.fromEntries(
+    DEMAND_CRITERIA_KEYS.filter((key) => params[key] !== undefined && params[key] !== "").map((key) => [key, params[key]])
+  );
+}
+
+/** The client keeps its city (where it lives); the rest of the criteria go to the demand. */
+function withoutDemandCriteria<T extends Record<string, unknown>>(params: T): T {
+  const copy: Record<string, unknown> = { ...params };
+  for (const key of DEMAND_CRITERIA_KEYS) if (key !== "city") delete copy[key];
+  return copy as T;
 }
 
 // Clients listed in the agent view. Agents: the clients assigned to them or created by them. A manager in his
@@ -321,7 +288,7 @@ export async function fetchClients(
     const {
       type,
       qualificationStatus,
-      pipelineStage,
+      pipelineStage: stage,
       clientTemperature,
       wantedPropertyType,
       agentId,
@@ -333,8 +300,11 @@ export async function fetchClients(
       includeArchived,
     } = validationResult.params as ClientFilters;
 
-    // 3. Build MongoDB filter
-    const filter: FilterQuery<Client> = { type: { $ne: "SELLER" } };
+    // 3. Build MongoDB filter. Owners appear in the clients list once they
+    // have a demand of their own.
+    const filter: FilterQuery<Client> = {
+      $and: [{ $or: [{ type: { $ne: "SELLER" } }, { _id: { $in: await Demand.distinct("client") } }] }],
+    };
 
     // Archive filtering: by default exclude archived clients
     if (includeArchived) {
@@ -349,44 +319,51 @@ export async function fetchClients(
     const isAdmin = isElevatedRole(user.data.role);
     if (!isAdmin) filter.$or = ownClients(user.data);
 
+    // What a client is looking for lives on its demands: the type, the kind of
+    // property, the rooms and the demand state filter through them.
+    const demandQuery: FilterQuery<IDemandDoc> = { status: { $in: OPEN_DEMAND_STATUSES } };
+    let filterOnDemands = false;
+    const and: FilterQuery<Client>[] = [];
+
     if (type === "INTERMEDIARY") {
       filter.profileKind = "BROKER";
       delete filter.type;
+    } else if (type === "SELLER") {
+      // Owners: the clients with at least one listing.
+      delete filter.type;
+      const ownerIds = await Listing.distinct("sellerClient");
+      and.push({ $or: [{ type: "SELLER" }, { _id: { $in: ownerIds } }] });
+      filter.profileKind = { $ne: "BROKER" };
     } else if (type) {
-      filter.type = type;
+      demandQuery.type = type;
+      filterOnDemands = true;
       filter.profileKind = { $ne: "BROKER" };
     }
-    if (qualificationStatus) {
-      if (
-        qualificationStatus === "WARM" ||
-        qualificationStatus === "HOT" ||
-        qualificationStatus === "COLD"
-      ) {
-        filter.$and = [
-          ...(filter.$and ?? []),
-          {
-            $or: [
-              { qualificationStatus },
-              { clientTemperature: qualificationStatus },
-            ],
-          },
-        ];
-      } else if (qualificationStatus === "QUALIFIED") {
-        filter.qualificationStatus = qualificationStatus;
-        filter.clientTemperature = { $nin: ["WARM", "HOT", "COLD"] };
-        filter.pipelineStage = { $nin: AUTO_PIPELINE_STAGES };
-      } else {
-        filter.qualificationStatus = qualificationStatus;
-      }
+
+    // Client state: Nouveau, Qualifié, Non pertinent, Archivé (older values read as these).
+    const state = clientStateFilter(stage ?? qualificationStatus);
+    if (state) and.push(state);
+
+    const demandStatus = stage && (OPEN_DEMAND_STATUSES as string[]).includes(stage) ? stage : undefined;
+    if (demandStatus) {
+      demandQuery.status = demandStatus;
+      filterOnDemands = true;
     }
-    if (pipelineStage) {
-      filter.$and = [
-        ...(filter.$and ?? []),
-        stageFilterForQualificationStage(pipelineStage),
-      ];
+    if (wantedPropertyType) {
+      demandQuery.wantedPropertyType = { $regex: wantedPropertyType.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+      filterOnDemands = true;
     }
+    const roomMatch = search?.match(/^f(\d+)$/i);
+    if (roomMatch) {
+      const rooms = parseInt(roomMatch[1], 10);
+      demandQuery.$or = [{ rooms }, { rooms: { $lte: rooms }, roomsMax: { $gte: rooms } }];
+      filterOnDemands = true;
+    }
+    if (filterOnDemands) {
+      and.push({ _id: { $in: await Demand.distinct("client", demandQuery) } });
+    }
+    if (and.length) filter.$and = [...(filter.$and ?? []), ...and];
     if (clientTemperature) filter.clientTemperature = clientTemperature;
-    if (wantedPropertyType) filter.wantedPropertyType = wantedPropertyType;
     if (leadSource) filter.leadSource = leadSource;
 
     // Agent filter (admin/manager only)
@@ -395,28 +372,21 @@ export async function fetchClients(
       filter.assignedAgent = agentId === "unassigned" ? null : agentId;
     }
 
-    // Search (name, phone, email, reference, rooms via "f3" pattern)
-    if (search) {
-      const roomMatch = search.match(/^f(\d+)$/i);
+    // Search (name, phone, email, reference; "f3" searches the demands' rooms, above)
+    if (search && !roomMatch) {
       const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const searchConditions = roomMatch
-        ? [{ rooms: parseInt(roomMatch[1], 10) }]
-        : [
+      filter.$and = [
+        ...(filter.$and ?? []),
+        {
+          $or: [
             { firstName: { $regex: escapedSearch, $options: "i" } },
             { lastName: { $regex: escapedSearch, $options: "i" } },
             { phone: { $regex: escapedSearch, $options: "i" } },
             { email: { $regex: escapedSearch, $options: "i" } },
             { referenceCode: { $regex: escapedSearch, $options: "i" } },
-          ];
-      // Combine role/stage filters with search filter
-      if (filter.$or) {
-        filter.$and = [{ $or: filter.$or }, { $or: searchConditions }];
-        delete filter.$or;
-      } else if (filter.$and) {
-        filter.$and = [...filter.$and, { $or: searchConditions }];
-      } else {
-        filter.$or = searchConditions;
-      }
+          ],
+        },
+      ];
     }
 
     // 4. Query
@@ -453,6 +423,23 @@ export async function fetchClients(
       user.data.role === "MANAGER" ||
       user.data.role === "DEVELOPER";
     const currentUserId = user.data._id.toString();
+    // Each client's demands, open ones first and the most advanced first.
+    const demandRank: Record<string, number> = { CLOSING: 6, IN_NEGOTIATION: 5, HOT: 4, LUKEWARM: 3, COLD: 2, WON: 1, ABANDONED: 0 };
+    const clientDemands = clients.length
+      ? await Demand.find({ client: { $in: clients.map((client) => client._id) } })
+          .select("client type status budgetMin budgetMax priceCurrency city preferredLocation wantedPropertyType wantedLayoutNotation rooms roomsMax wantedArea furnished updatedAt")
+          .lean<{ _id: Types.ObjectId; client: Types.ObjectId; status: string; updatedAt: Date }[]>()
+      : [];
+    const demandsByClient = new Map<string, typeof clientDemands>();
+    for (const demand of clientDemands) {
+      const list = demandsByClient.get(String(demand.client)) ?? [];
+      list.push(demand);
+      demandsByClient.set(String(demand.client), list);
+    }
+    for (const list of demandsByClient.values()) {
+      list.sort((x, y) => demandRank[y.status] - demandRank[x.status] || +new Date(y.updatedAt) - +new Date(x.updatedAt));
+    }
+
     const clientsWithArchiveStatus = clients.map((client) => {
       const pendingRequest = pendingArchiveRequestsByClientId.get(
         String(client._id)
@@ -460,6 +447,7 @@ export async function fetchClients(
 
       return {
         ...client,
+        demands: demandsByClient.get(String(client._id)) ?? [],
         hasPendingArchiveRequest: Boolean(pendingRequest),
         canCancelPendingArchiveRequest: Boolean(
           pendingRequest &&
@@ -621,62 +609,16 @@ export async function updateClientQualification(
       return { success: true, status: 201 };
     }
 
+    // The client's own state; the temperature lives on each demand.
+    const nextState = toClientState(qualificationStatus);
+    const existing = await Client.findOne(filter).select("qualificationStatus").lean<{ qualificationStatus?: string }>();
+    const wasNotRelevant = toClientState(existing?.qualificationStatus) === "NOT_RELEVANT";
     const update =
-      qualificationStatus === "WARM" || qualificationStatus === "HOT"
-        ? {
-            $set: {
-              qualificationStatus,
-              clientTemperature: qualificationStatus,
-              pipelineStage: "ACTIVE_SEARCH",
-              archived: false,
-            },
-            $unset: { archiveReason: "", archivedAt: "" },
-          }
-        : qualificationStatus === "COLD"
-          ? {
-              $set: {
-                qualificationStatus,
-                clientTemperature: "COLD",
-                pipelineStage: "FOLLOW_UP",
-                archived: false,
-              },
-              $unset: { archiveReason: "", archivedAt: "" },
-            }
-          : qualificationStatus === "NEW" ||
-              qualificationStatus === "NEUTRAL" ||
-              qualificationStatus === "NO_RESPONSE"
-            ? {
-                $set: {
-                  qualificationStatus,
-                  pipelineStage: "LEAD",
-                  archived: false,
-                },
-                $unset: {
-                  clientTemperature: "",
-                  archiveReason: "",
-                  archivedAt: "",
-                },
-              }
-            : qualificationStatus === "NOT_RELEVANT"
-              ? {
-                  $set: {
-                    qualificationStatus,
-                    pipelineStage: "ARCHIVED",
-                    archived: true,
-                  },
-                  $unset: { archiveReason: "", archivedAt: "" },
-                }
-              : {
-                  $set: {
-                    qualificationStatus,
-                    archived: false,
-                  },
-                  $unset: {
-                    clientTemperature: "",
-                    archiveReason: "",
-                    archivedAt: "",
-                  },
-                };
+      nextState === "NOT_RELEVANT"
+        ? { $set: { qualificationStatus: nextState, pipelineStage: "ARCHIVED", archived: true } }
+        : wasNotRelevant
+          ? { $set: { qualificationStatus: nextState, archived: false, pipelineStage: "LEAD" }, $unset: { archiveReason: "", archivedAt: "" } }
+          : { $set: { qualificationStatus: nextState } };
 
     const client = await Client.findOneAndUpdate(filter, update, { new: true });
 
@@ -687,6 +629,7 @@ export async function updateClientQualification(
         status: 404,
       };
     }
+    if (wasNotRelevant && nextState !== "NOT_RELEVANT") await syncClientFromDemands(clientId);
 
     revalidatePath(ROUTES.CLIENTS_DASHBOARD);
     revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
@@ -930,40 +873,34 @@ export async function updateClient(
         status: 409,
       };
     }
-    const pipelineUpdate =
-      qualificationStatus === "WARM" || qualificationStatus === "HOT"
-        ? { pipelineStage: "ACTIVE_SEARCH", clientTemperature: qualificationStatus }
-        : qualificationStatus === "COLD"
-          ? { pipelineStage: "FOLLOW_UP", clientTemperature: "COLD" }
-          : qualificationStatus === "NEW"
-            ? { pipelineStage: "LEAD" }
-            : qualificationStatus === "ARCHIVED" ||
-                qualificationStatus === "NOT_RELEVANT"
-              ? { pipelineStage: "ARCHIVED" }
-              : {};
-    const shouldUnsetTemperature =
-      qualificationStatus === "NEW" || qualificationStatus === "QUALIFIED";
+    // The client's own state: Nouveau, Qualifié or Non pertinent (which also
+    // takes it out of the active list). Archiving goes through the archive
+    // request; the temperature lives on each demand.
+    const requestedState = toClientState(qualificationStatus);
+    const nextState = requestedState === "ARCHIVED" ? toClientState(existingClient?.qualificationStatus) : requestedState;
+    const wasNotRelevant = toClientState(existingClient?.qualificationStatus) === "NOT_RELEVANT";
+    const stateUpdate =
+      nextState === "NOT_RELEVANT"
+        ? { qualificationStatus: nextState, pipelineStage: "ARCHIVED", archived: true }
+        : wasNotRelevant
+          ? { qualificationStatus: nextState, archived: false, pipelineStage: "LEAD" }
+          : { qualificationStatus: nextState };
 
     const client = await Client.findByIdAndUpdate(
       clientId,
       {
         $set: {
-          ...validationResult.params,
-          ...pipelineUpdate,
+          ...withoutDemandCriteria(validationResult.params as unknown as Record<string, unknown>),
+          ...stateUpdate,
           phoneKeys,
-          archived:
-            qualificationStatus === "ARCHIVED" ||
-            qualificationStatus === "NOT_RELEVANT",
         },
-        ...(shouldUnsetTemperature
-          ? { $unset: { clientTemperature: "" } }
-          : {}),
       },
       { new: true }
     )
       .populate("createdBy", "firstname lastname email role")
       .populate("assignedAgent", "firstname lastname email role")
       .lean();
+    if (client && wasNotRelevant && nextState !== "NOT_RELEVANT") await syncClientFromDemands(clientId);
 
     if (!client) {
       return {
@@ -971,48 +908,6 @@ export async function updateClient(
         error: { message: "Client introuvable" },
         status: 404,
       };
-    }
-
-    const clientRecord = client as unknown as {
-      assignedAgent?: { _id?: Types.ObjectId } | Types.ObjectId;
-      createdBy?: { _id?: Types.ObjectId } | Types.ObjectId;
-      firstName?: string;
-      lastName?: string;
-      referenceCode: string;
-    };
-    const assignedAgent = clientRecord.assignedAgent;
-    const createdBy = clientRecord.createdBy;
-    const responsibleId = (assignedAgent && "_id" in assignedAgent ? assignedAgent._id : assignedAgent)?.toString() ?? (createdBy && "_id" in createdBy ? createdBy._id : createdBy)?.toString();
-    const clientName = [clientRecord.firstName, clientRecord.lastName].filter(Boolean).join(" ") || clientRecord.referenceCode;
-
-    if (qualificationStatus === "NO_RESPONSE" && responsibleId) {
-      const existingReminder = await FollowUp.findOne({
-        client: clientId,
-        status: "PENDING",
-        title: { $regex: "^Relance automatique - client injoignable" },
-      }).lean();
-      if (!existingReminder) {
-        const reminderAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-        await FollowUp.create({
-          client: clientId,
-          agent: responsibleId,
-          type: "CUSTOM",
-          context: "CLIENT",
-          title: "Relance automatique - client injoignable",
-          note: "Nouvelle tentative programmée automatiquement après 48 heures.",
-          reminderAt,
-          channel: "CALL",
-          status: "PENDING",
-        });
-        await notify({ recipientId: responsibleId, type: "CLIENT_NO_RESPONSE", title: "Relance client programmée", body: `${clientName} est injoignable. Une nouvelle tentative a été programmée dans 48 heures.`, link: ROUTES.CLIENT_DETAIL(clientId), relatedEntity: { type: "CLIENT", id: clientId } });
-      }
-    }
-
-    const becameHot = qualificationStatus === "HOT" && existingClient?.qualificationStatus !== "HOT" && existingClient?.clientTemperature !== "HOT";
-    if (becameHot) {
-      const notification = { type: "HOT_CLIENT_PRIORITY" as const, title: "Nouveau client chaud prioritaire", body: `${clientName} vient d’être classé chaud et doit être pris en charge rapidement.`, link: ROUTES.CLIENT_DETAIL(clientId), relatedEntity: { type: "CLIENT" as const, id: clientId } };
-      if (responsibleId) await notify({ recipientId: responsibleId, ...notification });
-      await notifyManagers(notification);
     }
 
     revalidatePath(ROUTES.CLIENTS_DASHBOARD);
@@ -1643,138 +1538,7 @@ export async function submitToPhase1(
   }
 }
 
-export async function setClientPipelineStage(
-  clientId: string,
-  stage: Extract<PipelineStage, "LEAD" | "FOLLOW_UP" | "ACTIVE_SEARCH">
-): Promise<ActionResponse> {
-  const user = await getUserBySessionEmail();
-  if (!user?.data) {
-    return { success: false, error: { message: "Non autorisé" }, status: 401 };
-  }
 
-  if (!Types.ObjectId.isValid(clientId)) {
-    return {
-      success: false,
-      error: { message: "ID client invalide" },
-      status: 400,
-    };
-  }
-
-  if (!["LEAD", "FOLLOW_UP", "ACTIVE_SEARCH"].includes(stage)) {
-    return {
-      success: false,
-      error: { message: "Phase invalide" },
-      status: 400,
-    };
-  }
-
-  try {
-    await dbConnect();
-
-    const isAdmin = isElevatedRole(user.data.role);
-    const filter: FilterQuery<IClient> = { _id: clientId };
-    if (!isAdmin) {
-      filter.$or = [
-        { assignedAgent: user.data._id },
-        { createdBy: user.data._id },
-      ];
-    }
-
-    const client = await Client.findOneAndUpdate(
-      filter,
-      { pipelineStage: stage },
-      { new: true }
-    );
-
-    if (!client) {
-      return {
-        success: false,
-        error: { message: "Client introuvable ou accès refusé" },
-        status: 404,
-      };
-    }
-
-    revalidatePath(ROUTES.CLIENTS_DASHBOARD);
-    revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
-
-    return { success: true, status: 200 };
-  } catch (error) {
-    return handleError(error) as ErrorResponse;
-  }
-}
-
-export async function setClientNegotiationStage(
-  clientId: string,
-  stage: "NEUTRAL" | "IN_NEGOTIATION" | "CLOSED"
-): Promise<ActionResponse> {
-  const user = await getUserBySessionEmail();
-  if (!user?.data) {
-    return { success: false, error: { message: "Non autorisé" }, status: 401 };
-  }
-
-  if (!Types.ObjectId.isValid(clientId)) {
-    return {
-      success: false,
-      error: { message: "ID client invalide" },
-      status: 400,
-    };
-  }
-
-  if (!["NEUTRAL", "IN_NEGOTIATION", "CLOSED"].includes(stage)) {
-    return {
-      success: false,
-      error: { message: "Phase invalide" },
-      status: 400,
-    };
-  }
-
-  try {
-    await dbConnect();
-
-    const isAdmin = isElevatedRole(user.data.role);
-    const filter: FilterQuery<IClient> = { _id: clientId };
-    if (!isAdmin) {
-      filter.$or = [
-        { assignedAgent: user.data._id },
-        { createdBy: user.data._id },
-      ];
-    }
-
-    const existing = await Client.findOne(filter).lean<IClient>();
-    if (!existing) {
-      return {
-        success: false,
-        error: { message: "Client introuvable ou accès refusé" },
-        status: 404,
-      };
-    }
-
-    const neutralStage =
-      existing.qualificationStatus === "WARM" ||
-      existing.qualificationStatus === "HOT" ||
-      existing.clientTemperature === "WARM" ||
-      existing.clientTemperature === "HOT"
-        ? "ACTIVE_SEARCH"
-        : existing.qualificationStatus === "COLD" ||
-            existing.clientTemperature === "COLD"
-          ? "FOLLOW_UP"
-          : "LEAD";
-
-    const nextStage = stage === "NEUTRAL" ? neutralStage : stage;
-
-    await Client.findByIdAndUpdate(clientId, {
-      pipelineStage: nextStage,
-      ...(stage !== "NEUTRAL" ? { lastContactedAt: new Date() } : {}),
-    });
-
-    revalidatePath(ROUTES.CLIENTS_DASHBOARD);
-    revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
-
-    return { success: true, status: 200 };
-  } catch (error) {
-    return handleError(error) as ErrorResponse;
-  }
-}
 
 export async function fetchClientPipelineCounts(): Promise<
   ActionResponse<{ stage: string; count: number }[]>
@@ -1789,65 +1553,31 @@ export async function fetchClientPipelineCounts(): Promise<
 
     const baseFilter: FilterQuery<IClient> = {
       archived: { $ne: true },
-      type: { $ne: "SELLER" },
+      profileKind: { $ne: "BROKER" },
     };
-
     if (!isElevatedRole(user.data.role)) baseFilter.$or = ownClients(user.data);
 
-    const [
-      total,
-      lead,
-      followUp,
-      activeSearch,
-      inNegotiation,
-      closed,
-      qualified,
-      archived,
-    ] = await Promise.all([
-      Client.countDocuments(baseFilter),
-      Client.countDocuments({
-        ...baseFilter,
-        ...stageFilterForQualificationStage("LEAD"),
-      }),
-      Client.countDocuments({
-        ...baseFilter,
-        ...stageFilterForQualificationStage("FOLLOW_UP"),
-      }),
-      Client.countDocuments({
-        ...baseFilter,
-        ...stageFilterForQualificationStage("ACTIVE_SEARCH"),
-      }),
-      Client.countDocuments({
-        ...baseFilter,
-        ...stageFilterForQualificationStage("IN_NEGOTIATION"),
-      }),
-      Client.countDocuments({
-        ...baseFilter,
-        ...stageFilterForQualificationStage("CLOSED"),
-      }),
-      Client.countDocuments({
-        ...baseFilter,
-        qualificationStatus: "QUALIFIED",
-        clientTemperature: { $nin: ["HOT", "COLD"] },
-        pipelineStage: { $nin: AUTO_PIPELINE_STAGES },
-      }),
-      Client.countDocuments({
-        ...baseFilter,
-        ...stageFilterForQualificationStage("ARCHIVED"),
-      }),
+    // Client states count clients; demand states count the clients with an open demand in that state.
+    const clientIds = await Client.distinct("_id", baseFilter);
+    const withDemand = await Demand.distinct("client", { client: { $in: clientIds } });
+    const visible = { ...baseFilter, $and: [{ $or: [{ type: { $ne: "SELLER" } }, { _id: { $in: withDemand } }] }] };
+
+    const [total, fresh, qualified, ...byDemand] = await Promise.all([
+      Client.countDocuments(visible),
+      Client.countDocuments({ ...visible, ...clientStateFilter("NEW") }),
+      Client.countDocuments({ ...visible, ...clientStateFilter("QUALIFIED") }),
+      ...OPEN_DEMAND_STATUSES.map((status) =>
+        Demand.distinct("client", { client: { $in: clientIds }, status }).then((ids) => ids.length)
+      ),
     ]);
 
     return {
       success: true,
       data: [
         { stage: "TOTAL", count: total },
-        { stage: "LEAD", count: lead },
-        { stage: "FOLLOW_UP", count: followUp },
-        { stage: "ACTIVE_SEARCH", count: activeSearch },
-        { stage: "IN_NEGOTIATION", count: inNegotiation },
-        { stage: "CLOSED", count: closed },
+        { stage: "NEW", count: fresh },
         { stage: "QUALIFIED", count: qualified },
-        { stage: "ARCHIVED", count: archived },
+        ...OPEN_DEMAND_STATUSES.map((stage, i) => ({ stage, count: byDemand[i] })),
       ],
       status: 200,
     };

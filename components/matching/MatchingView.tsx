@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ROUTES from "@/constants/routes";
 import {
-  matchClientToListings,
+  matchDemandToListings,
   matchListingToClients,
   MatchedListing,
   MatchedClient,
@@ -29,6 +29,7 @@ import Image from "next/image";
 const TYPE_LABELS: Record<string, string> = {
   BUYER: "Acheteur",
   RENTER: "Loueur",
+  INVESTOR: "Investisseur",
 };
 
 // ─── Score badge ─────────────────────────────────────────────────────────────
@@ -113,7 +114,7 @@ export default function MatchingView({ clients, listings }: Props) {
     setSelectedClientId(clientId);
     setMatchedListings([]);
     startTransition(async () => {
-      const result = await matchClientToListings(clientId);
+      const result = await matchDemandToListings(clientId);
       if (result.success) setMatchedListings(result.data ?? []);
     });
   }
@@ -160,12 +161,12 @@ export default function MatchingView({ clients, listings }: Props) {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">
-                Clients acheteurs / loueurs
+                Demandes des clients
               </CardTitle>
               <div className="relative mt-2">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
-                  placeholder="Rechercher un client…"
+                  placeholder="Rechercher un client ou une demande…"
                   className="pl-9"
                   value={clientSearch}
                   onChange={(e) => setClientSearch(e.target.value)}
@@ -254,11 +255,11 @@ export default function MatchingView({ clients, listings }: Props) {
                 </div>
               ) : !selectedClientId ? (
                 <p className="text-sm text-muted-foreground text-center py-16 px-6">
-                  Sélectionnez un client pour voir les annonces correspondantes.
+                  Sélectionnez une demande pour voir les annonces correspondantes.
                 </p>
               ) : matchedListings.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-16 px-6">
-                  Aucune annonce ne correspond aux critères de ce client.
+                  Aucune annonce ne correspond aux critères de cette demande.
                 </p>
               ) : (
                 <ul className="divide-y max-h-[560px] overflow-y-auto">
@@ -438,7 +439,7 @@ export default function MatchingView({ clients, listings }: Props) {
               ) : (
                 <ul className="divide-y max-h-[560px] overflow-y-auto">
                   {matchedClients.map((client) => (
-                    <li key={client._id}>
+                    <li key={client.demandId}>
                       <Link
                         href={ROUTES.CLIENT_DETAIL(client._id)}
                         className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors"

@@ -12,7 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Search, X } from "lucide-react";
-import { CLIENT_QUALIFICATIONS, LEAD_SOURCES } from "@/constants/values";
+import { LEAD_SOURCES } from "@/constants/values";
+import { CLIENT_STATES } from "@/constants/demands";
 
 type ClientsFilterProps = {
   agents?: User[];
@@ -123,9 +124,9 @@ export default function ClientsFilter({
           <SelectContent>
             <SelectItem value="__all__">Tous les types</SelectItem>
             <SelectItem value="BUYER">Acheteur</SelectItem>
-            <SelectItem value="SELLER">Vendeur</SelectItem>
-            <SelectItem value="RENTER">Loueur</SelectItem>
+            <SelectItem value="RENTER">Locataire</SelectItem>
             <SelectItem value="INVESTOR">Investisseur</SelectItem>
+            <SelectItem value="SELLER">Propriétaire</SelectItem>
             <SelectItem value="INTERMEDIARY">Courtier immobilier</SelectItem>
           </SelectContent>
         </Select>
@@ -157,11 +158,11 @@ export default function ClientsFilter({
         {/* Qualification filter */}
         <Select value={qualification} onValueChange={setQualification}>
           <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="Qualification" />
+            <SelectValue placeholder="État du client" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">Toutes</SelectItem>
-            {CLIENT_QUALIFICATIONS.map((q) => (
+            <SelectItem value="__all__">Tous les états</SelectItem>
+            {CLIENT_STATES.filter((q) => q.value !== "ARCHIVED").map((q) => (
               <SelectItem key={q.value} value={q.value}>
                 {q.label}
               </SelectItem>

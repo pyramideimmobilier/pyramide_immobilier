@@ -10,13 +10,12 @@ import { useRouter } from "next/navigation";
 import { updateClient } from "@/lib/actions/client.action";
 import { updateClientSchema } from "@/lib/validators/client";
 import { ClientType } from "@/models/client.model";
-import { CLIENT_QUALIFICATIONS, LEAD_SOURCES, WILAYAS } from "@/constants/values";
-import { cn, formatPriceAlgeria } from "@/lib/utils";
+import { LEAD_SOURCES, WILAYAS } from "@/constants/values";
+import { CLIENT_STATES, toClientState } from "@/constants/demands";
 
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -24,7 +23,6 @@ import {
 } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -54,19 +52,7 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
       phone2: client.phone2 || "",
       email: client.email || "",
       city: client.city || "",
-      budgetMin: client.budgetMin,
-      budgetMax: client.budgetMax,
-      priceCurrency: client.priceCurrency || "DZD",
-      wantedPropertyType: client.wantedPropertyType || "",
-      wantedLayoutNotation: client.wantedLayoutNotation,
-      rooms: client.rooms,
-      roomsMax: client.roomsMax,
-      furnished: client.furnished,
-      floorMin: client.floorMin,
-      floorMax: client.floorMax,
-      preferredLocation: client.preferredLocation || "",
-      wantedArea: client.wantedArea,
-      qualificationStatus: client.qualificationStatus,
+      qualificationStatus: toClientState(client.qualificationStatus),
       qualificationNotes: client.qualificationNotes || "",
       extraNotes: client.extraNotes || "",
       assignedAgent: client.assignedAgent?._id || "",
@@ -136,21 +122,7 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <FormField
-            control={form.control}
-            name="wantedLayoutNotation"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Notation</FormLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <FormControl><SelectTrigger><SelectValue placeholder="F ou T" /></SelectTrigger></FormControl>
-                  <SelectContent><SelectItem value="F">F</SelectItem><SelectItem value="T">T</SelectItem></SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField
             control={form.control}
             name="phone"
@@ -227,7 +199,7 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
             name="city"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Ville</FormLabel>
+                <FormLabel>Ville du client</FormLabel>
                 <Select value={field.value} onValueChange={field.onChange}>
                   <FormControl>
                     <SelectTrigger>
@@ -252,7 +224,7 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
             name="qualificationStatus"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Qualification</FormLabel>
+                <FormLabel>État du client</FormLabel>
                 <Select value={field.value} onValueChange={field.onChange}>
                   <FormControl>
                     <SelectTrigger>
@@ -260,7 +232,7 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    {CLIENT_QUALIFICATIONS.map((q) => (
+                    {CLIENT_STATES.map((q) => (
                       <SelectItem key={q.value} value={q.value}>
                         {q.label}
                       </SelectItem>
@@ -273,281 +245,13 @@ export default function ClientEditForm({ client }: ClientEditFormProps) {
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <FormField
-            control={form.control}
-            name="budgetMin"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Budget minimum</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 12000000"
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(
-                        e.target.value ? Number(e.target.value) : undefined
-                      )
-                    }
-                  />
-                </FormControl>
-                <FormDescription className="text-xs">
-                  {formatPriceAlgeria(Number(field.value) || 0)} DA
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="budgetMax"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Budget maximum</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 18000000"
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(
-                        e.target.value ? Number(e.target.value) : undefined
-                      )
-                    }
-                  />
-                </FormControl>
-                <FormDescription className="text-xs">
-                  {formatPriceAlgeria(Number(field.value) || 0)} DA
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="priceCurrency"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Devise</FormLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <FormControl>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Devise" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    <SelectItem value="DZD">DZD</SelectItem>
-                    <SelectItem value="EUR">EUR (€)</SelectItem>
-                    <SelectItem value="USD">USD ($)</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-
-        <FormField
-          control={form.control}
-          name="wantedPropertyType"
-          render={({ field }) => {
-            const WANTED_PROPERTY_TYPES = [
-              "Appartement",
-              "Maison",
-              "Villa",
-              "Studio",
-              "Terrain",
-              "Duplex",
-              "Hangar",
-              "Penthouse",
-              "Local Commercial",
-            ];
-            const selected = field.value
-              ? field.value
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-              : [];
-            const toggle = (type: string) => {
-              if (selected.includes(type)) {
-                field.onChange(selected.filter((s) => s !== type).join(", "));
-              } else {
-                field.onChange([...selected, type].join(", "));
-              }
-            };
-            return (
-              <FormItem>
-                <FormLabel>Type de bien souhaité</FormLabel>
-                <FormControl>
-                  <div className="flex flex-wrap gap-2">
-                    {WANTED_PROPERTY_TYPES.map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => toggle(type)}
-                        className={cn(
-                          "px-3 py-1 rounded-full border text-sm transition-colors",
-                          selected.includes(type)
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-background text-foreground border-input hover:bg-accent"
-                        )}
-                      >
-                        {type}
-                      </button>
-                    ))}
-                  </div>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            );
-          }}
-        />
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField
-            control={form.control}
-            name="rooms"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Nombre de pièces {form.watch("wantedLayoutNotation") ? `(${form.watch("wantedLayoutNotation")}${field.value ?? ""})` : ""}</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 3"
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(
-                        e.target.value ? Number(e.target.value) : undefined
-                      )
-                    }
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="roomsMax"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Pièces maximum (si plusieurs typologies, ex. F3 ou F4)</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 4"
-                    value={field.value ?? ""}
-                    onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="furnished"
-            render={({ field }) => (
-              <FormItem className="flex items-center justify-between rounded-lg border p-3">
-                <FormLabel>Meublé</FormLabel>
-                <Switch checked={field.value ?? false} onCheckedChange={field.onChange} />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="wantedArea"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Surface souhaitée (m²)</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 90"
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(
-                        e.target.value ? Number(e.target.value) : undefined
-                      )
-                    }
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField
-            control={form.control}
-            name="floorMin"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Étage minimum</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 1"
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(
-                        e.target.value ? Number(e.target.value) : undefined
-                      )
-                    }
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="floorMax"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Étage maximum</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="Ex: 6"
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(
-                        e.target.value ? Number(e.target.value) : undefined
-                      )
-                    }
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-
-        <FormField
-          control={form.control}
-          name="preferredLocation"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Zone préférée</FormLabel>
-              <FormControl>
-                <Input placeholder="Ex: Senia, Canastel..." {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
 
         <FormField
           control={form.control}
           name="extraNotes"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Compte Rendu</FormLabel>
+              <FormLabel>Compte rendu</FormLabel>
               <FormControl>
                 <Textarea placeholder="Notes sur le client…" {...field} />
               </FormControl>

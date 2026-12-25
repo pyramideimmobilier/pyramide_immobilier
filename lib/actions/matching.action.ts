@@ -1,6 +1,8 @@
 "use server";
 
-import { Client, Listing } from "@/models";
+import { Client, Demand, Listing } from "@/models";
+import { OPEN_DEMAND_STATUSES } from "@/constants/demands";
+import type { Types } from "mongoose";
 import dbConnect from "@/lib/mongoose";
 import handleError from "@/lib/handlers/error";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
@@ -17,13 +19,13 @@ type BudgetWindow = {
 };
 
 function getListingStatusForClient(client: Client): Listing["status"] | null {
-  if (client.type === "BUYER") return "En Vente";
+  if (client.type === "BUYER" || client.type === "INVESTOR") return "En Vente";
   if (client.type === "RENTER") return "En Location";
   return null;
 }
 
 function getClientTypesForListing(listing: Listing): Array<Client["type"]> {
-  if (listing.status === "En Vente") return ["BUYER"];
+  if (listing.status === "En Vente") return ["BUYER", "INVESTOR"];
   if (listing.status === "En Location") return ["RENTER"];
   return [];
 }
@@ -200,14 +202,15 @@ export type MatchedListing = Listing & {
   matchScore: number;
   overBudget?: boolean;
 };
-export type MatchedClient = Client & { matchScore: number };
+/** A client matched through one of its demands: the client's identity with that demand's criteria. */
+export type MatchedClient = Client & { matchScore: number; demandId: string; demandStatus: string };
 
 /**
- * Given a BUYER or RENTER client, return up to 8 listings ranked by match score.
+ * Given a demand, return up to 20 listings ranked by match score.
  * The agent's clients are matched with the listings of the whole agency.
  */
-export async function matchClientToListings(
-  clientId: string
+export async function matchDemandToListings(
+  demandId: string
 ): Promise<ActionResponse<MatchedListing[]>> {
   try {
     await dbConnect();
@@ -215,11 +218,14 @@ export async function matchClientToListings(
     const currentUser = await getUserBySessionEmail();
     if (!currentUser.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
 
-    const client = await Client.findById(clientId).lean<Client>();
-    if (!client) {
-      return { success: false, error: { message: "Client introuvable" } };
+    const demand = await Demand.findById(demandId).lean<Client & { client: Types.ObjectId }>();
+    if (!demand) {
+      return { success: false, error: { message: "Demande introuvable" } };
     }
-    const assignedAgentId = client.assignedAgent?.toString();
+    const owner = await Client.findById(demand.client).select("assignedAgent").lean<{ assignedAgent?: Types.ObjectId }>();
+    // The demand's criteria are read the same way as the client's used to be.
+    const client = demand as unknown as Client;
+    const assignedAgentId = owner?.assignedAgent?.toString();
     if (!assignedAgentId) return { success: true, data: [] };
     if (!isElevatedRole(currentUser.data.role) && assignedAgentId !== currentUser.data._id.toString()) {
       return { success: false, error: { message: "Ce client ne vous est pas attribué" }, status: 403 };
@@ -300,21 +306,38 @@ export async function matchListingToClients(
       return { success: true, data: [] };
     }
 
-    const clients = await Client.find({
-      archived: false,
-      type: { $in: typeFilter },
+    const agencyClients = await Client.find({
+      archived: { $ne: true },
       ...(!agencyWide ? { assignedAgent: listing.agent } : {}),
     })
-      .select(
-        "referenceCode firstName lastName type city wantedPropertyType wantedLayoutNotation rooms budgetMin budgetMax phone"
-      )
+      .select("referenceCode firstName lastName phone assignedAgent")
       .lean<Client[]>();
+    const clientById = new Map(agencyClients.map((c) => [String(c._id), c]));
+    const demands = await Demand.find({
+      client: { $in: agencyClients.map((c) => c._id) },
+      status: { $in: OPEN_DEMAND_STATUSES },
+      type: { $in: typeFilter },
+    }).lean<(Client & { client: Types.ObjectId; status: string })[]>();
+    // One entry per demand: the client's identity with the demand's criteria.
+    const clients = demands.map((d) => {
+      const owner = clientById.get(String(d.client))!;
+      return {
+        ...d,
+        _id: owner._id,
+        demandId: String(d._id),
+        demandStatus: d.status,
+        referenceCode: owner.referenceCode,
+        firstName: owner.firstName,
+        lastName: owner.lastName,
+        phone: owner.phone,
+      } as unknown as Client & { demandId: string; demandStatus: string };
+    });
 
     const budgetWindowCache = clients.reduce<
       Record<string, ReturnType<typeof getBudgetWindow>>
     >(
       (acc, client) => {
-        acc[client._id] = getBudgetWindow(client);
+        acc[client.demandId] = getBudgetWindow(client);
         return acc;
       },
       {} as Record<string, ReturnType<typeof getBudgetWindow>>
@@ -323,7 +346,7 @@ export async function matchListingToClients(
     const scored: MatchedClient[] = clients
       .map((c) => ({ ...c, matchScore: scoreClient(c, listing) }))
       .filter((c) => {
-        const budgetWindow = budgetWindowCache[c._id];
+        const budgetWindow = budgetWindowCache[c.demandId];
         const price = Number(listing.price);
         const withinBudgetWindow =
           budgetWindow === null ||
