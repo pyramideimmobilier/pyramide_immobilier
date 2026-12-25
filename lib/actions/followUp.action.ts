@@ -14,7 +14,8 @@ import type { ListingFollowUpFormValues } from "../validators/followUp";
 import handleError from "../handlers/error";
 import { getUserBySessionEmail } from "../getUserBySessionEmail";
 import { FollowUpInput, FollowUpFilters } from "@/types/followUp";
-import { FilterQuery } from "mongoose";
+import { FilterQuery, Types } from "mongoose";
+import { CALL_OUTCOMES, getCallOutcome, type CallOutcome } from "@/constants/calls";
 import {
   createCalendarEventFromFollowUp,
   createCalendarEventFromVisit,
@@ -256,7 +257,7 @@ export async function fetchFollowUpsByClient(
 
     const followUps = await FollowUp.find({ client: clientId })
       .populate("agent", "firstname lastname")
-      .populate("listing", "title description price status")
+      .populate("listing", "title referenceCode description price status")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -269,43 +270,31 @@ export async function fetchFollowUpsByClient(
   }
 }
 
-export async function markFollowUpDone(id: string) {
+/** The agent of a follow-up, or the gérant, may close it. */
+async function closeFollowUp(id: string, update: Record<string, unknown>): Promise<ActionResponse> {
+  const user = await getUserBySessionEmail();
+  if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+  if (!Types.ObjectId.isValid(id)) return { success: false, error: { message: "Suivi invalide" }, status: 400 };
   await dbConnect();
-
-  // Use timestamps: true to ensure updatedAt is updated
-  const result = await FollowUp.findByIdAndUpdate(
-    id,
-    {
-      status: "DONE",
-      completedAt: new Date(),
-    },
+  const isAdmin = ["ADMIN", "MANAGER", "DEVELOPER"].includes(user.data.role);
+  const followUp = await FollowUp.findOneAndUpdate(
+    { _id: id, ...(isAdmin ? {} : { agent: user.data._id }) },
+    update,
     { new: true, timestamps: true }
-  );
+  ).lean<{ client?: Types.ObjectId; listing?: Types.ObjectId }>();
+  if (!followUp) return { success: false, error: { message: "Suivi introuvable ou accès refusé" }, status: 404 };
+  revalidatePath(ROUTES.FOLLOWUPS);
+  if (followUp.client) revalidatePath(ROUTES.CLIENT_DETAIL(String(followUp.client)));
+  if (followUp.listing) revalidatePath(ROUTES.LISTING_DETAIL_DASHBOARD(String(followUp.listing)));
+  return { success: true, status: 200 };
+}
 
-  console.log("markFollowUpDone result:", {
-    id,
-    status: result?.status,
-    updatedAt: result?.updatedAt,
-  });
+export async function markFollowUpDone(id: string) {
+  return closeFollowUp(id, { status: "DONE", completedAt: new Date() });
 }
 
 export async function cancelFollowUp(id: string) {
-  await dbConnect();
-
-  const result = await FollowUp.findByIdAndUpdate(
-    id,
-    {
-      status: "CANCELLED",
-      cancelledAt: new Date(),
-    },
-    { new: true, timestamps: true }
-  );
-
-  console.log("cancelFollowUp result:", {
-    id,
-    status: result?.status,
-    updatedAt: result?.updatedAt,
-  });
+  return closeFollowUp(id, { status: "CANCELLED", cancelledAt: new Date() });
 }
 
 export async function fetchAllFollowUps(
@@ -345,6 +334,7 @@ export async function fetchAllFollowUps(
       status,
       channel,
       context,
+      view,
       search,
       page = 1,
       limit = 50,
@@ -362,6 +352,8 @@ export async function fetchAllFollowUps(
 
     if (type) query.type = type;
     if (status) query.status = status;
+    else if (view === "todo") query.status = { $in: ["PENDING", "OVERDUE"] };
+    else if (view === "history") query.status = { $in: ["DONE", "CANCELLED"] };
     if (channel) query.channel = channel;
     // Follow-ups created before this field existed have no context set,
     // and behave like client follow-ups.
@@ -414,7 +406,8 @@ export async function fetchAllFollowUps(
           "firstName lastName referenceCode phone extraNotes preferredLocation budgetMin budgetMax priceCurrency wantedPropertyType rooms createdAt"
         )
         .populate("listing", "title referenceCode description price images")
-        .sort({ createdAt: -1 })
+        // To do: the closest reminder first (none last); history: the latest first.
+        .sort(view === "todo" ? { reminderAt: 1, createdAt: -1 } : view === "history" ? { updatedAt: -1 } : { createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
@@ -441,6 +434,84 @@ export async function fetchAllFollowUps(
       },
       status: 200,
     };
+  } catch (error) {
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+/**
+ * The panel shown after a call or a WhatsApp message: the outcome and the
+ * note go into the client's suivi; a reminder, when set, is added as a
+ * suivi to do (and to the calendar).
+ */
+export async function logCallFeedback(params: {
+  clientId: string;
+  listingId?: string;
+  channel: "CALL" | "WHATSAPP";
+  outcome: CallOutcome;
+  note?: string;
+  reminderAt?: string;
+}): Promise<ActionResponse<{ reminderId?: string }>> {
+  const user = await getUserBySessionEmail();
+  if (!user?.data) return { success: false, error: { message: "Non autorisé" }, status: 401 };
+  if (!Types.ObjectId.isValid(params.clientId)) return { success: false, error: { message: "Client invalide" }, status: 400 };
+  if (params.listingId && !Types.ObjectId.isValid(params.listingId)) return { success: false, error: { message: "Bien invalide" }, status: 400 };
+  if (!CALL_OUTCOMES.some((o) => o.value === params.outcome)) return { success: false, error: { message: "Résultat invalide" }, status: 400 };
+  const reminderAt = params.reminderAt ? new Date(params.reminderAt) : undefined;
+  if (reminderAt && Number.isNaN(reminderAt.getTime())) return { success: false, error: { message: "Date de rappel invalide" }, status: 400 };
+
+  try {
+    await dbConnect();
+    const client = await Client.exists({ _id: params.clientId });
+    if (!client) return { success: false, error: { message: "Client introuvable" }, status: 404 };
+
+    const outcome = getCallOutcome(params.outcome);
+    const note = params.note?.trim();
+    const now = new Date();
+    await FollowUp.create({
+      client: params.clientId,
+      listing: params.listingId || undefined,
+      agent: user.data._id,
+      type: "CUSTOM",
+      context: "CLIENT",
+      channel: params.channel,
+      title: params.channel === "WHATSAPP" ? outcome.title.replace("Appel", "WhatsApp") : outcome.title,
+      note: note || undefined,
+      status: "DONE",
+      completedAt: now,
+    });
+
+    let reminderId: string | undefined;
+    if (reminderAt) {
+      const reminder = await FollowUp.create({
+        client: params.clientId,
+        listing: params.listingId || undefined,
+        agent: user.data._id,
+        type: "CUSTOM",
+        context: "CLIENT",
+        channel: params.channel,
+        title: params.outcome === "NO_ANSWER" ? "Rappeler (pas de réponse)" : "Rappeler le client",
+        note: note || undefined,
+        reminderAt,
+        status: "PENDING",
+      });
+      reminderId = String(reminder._id);
+      try {
+        await createCalendarEventFromFollowUp(reminderId);
+      } catch (err) {
+        console.error("Failed to sync call reminder to Google Calendar:", err);
+      }
+    }
+
+    if (params.outcome !== "NO_ANSWER") {
+      await Client.updateOne({ _id: params.clientId }, { $set: { lastContactedAt: now } });
+    }
+
+    revalidatePath(ROUTES.CLIENT_DETAIL(params.clientId));
+    revalidatePath(ROUTES.FOLLOWUPS);
+    revalidatePath(ROUTES.SCHEDULE);
+    if (params.listingId) revalidatePath(ROUTES.LISTING_DETAIL_DASHBOARD(params.listingId));
+    return { success: true, data: { reminderId }, status: 201 };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }

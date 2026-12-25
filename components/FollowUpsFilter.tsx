@@ -65,6 +65,11 @@ export default function FollowUpsFilter({
 
   const handleApplyFilters = () => {
     const params = new URLSearchParams();
+    // Stay on the same tab (clients / annonces) and view (à faire / historique).
+    for (const key of ["tab", "view"]) {
+      const value = searchParams.get(key);
+      if (value) params.set(key, value);
+    }
 
     if (agentId) params.set("agentId", agentId);
     if (type) params.set("type", type);
@@ -84,8 +89,13 @@ export default function FollowUpsFilter({
     setChannel("");
     setSearch("");
 
+    const params = new URLSearchParams();
+    for (const key of ["tab", "view"]) {
+      const value = searchParams.get(key);
+      if (value) params.set(key, value);
+    }
     startTransition(() => {
-      router.push(window.location.pathname, { scroll: false });
+      router.push(`${window.location.pathname}${params.toString() ? `?${params}` : ""}`, { scroll: false });
     });
   };
 

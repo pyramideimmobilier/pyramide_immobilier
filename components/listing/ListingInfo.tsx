@@ -119,7 +119,18 @@ export default function ListingInfo({
             )}
             {listing.sellerClient?.phone ? (
               <div className="text-sm">
-                <PhoneActionLink phone={listing.sellerClient.phone} />
+                <PhoneActionLink
+                  phone={listing.sellerClient.phone}
+                  followUp={
+                    listing.sellerClient._id
+                      ? {
+                          clientId: String(listing.sellerClient._id),
+                          listingId: String(listing._id),
+                          name: [listing.sellerClient.firstName, listing.sellerClient.lastName].filter(Boolean).join(" ") || undefined,
+                        }
+                      : undefined
+                  }
+                />
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">

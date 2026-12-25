@@ -263,7 +263,7 @@ export default function ClientsTable({
 
       <TableCell onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-1.5">
-          <PhoneActionLink phone={client.phone} asButton className="h-8" />
+          <PhoneActionLink phone={client.phone} asButton className="h-8" followUp={{ clientId: client._id, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode }} />
           {canNegotiate(client) && (
             <Button
               size="sm"
@@ -311,7 +311,7 @@ export default function ClientsTable({
         {canAssignAgent && <ClientAgentSelect clientId={client._id} agents={agents} value={client.assignedAgent?._id} />}
       </div>
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <PhoneActionLink phone={client.phone} asButton className="w-full" />
+        <PhoneActionLink phone={client.phone} asButton className="w-full" followUp={{ clientId: client._id, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode }} />
         <Button variant="outline" size="sm" asChild><Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}><ListPlus className="h-4 w-4" />Suivi</Link></Button>
         <Button size="sm" onClick={() => window.open(ROUTES.CLIENT_DETAIL(client._id), "_blank")}>Ouvrir</Button>
       </div>

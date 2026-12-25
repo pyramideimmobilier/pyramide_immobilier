@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { Phone } from "lucide-react";
+import { CallFeedbackDialog } from "@/components/followUp/CallFeedbackDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,6 +30,7 @@ export default function PhoneActionLink({
   label = phone,
   showIcon = true,
   asButton = false,
+  followUp,
 }: {
   phone: string;
   className?: string;
@@ -35,11 +38,50 @@ export default function PhoneActionLink({
   showIcon?: boolean;
   /** Show a compact "Appeler" button instead of the number. */
   asButton?: boolean;
+  /** When set, a panel asks how the call went once the user comes back, and adds it to the suivi. */
+  followUp?: { clientId: string; listingId?: string; name?: string };
 }) {
   const normalized = normalizePhoneKey(phone);
   const whatsappPhone = normalized && /^\d{8,15}$/.test(normalized) ? normalized : undefined;
+  const [feedbackChannel, setFeedbackChannel] = useState<"CALL" | "WHATSAPP" | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const pending = useRef<{ channel: "CALL" | "WHATSAPP"; timer?: ReturnType<typeof setTimeout> } | null>(null);
+
+  // Ask for the outcome when the user comes back from the phone or WhatsApp.
+  // On a computer the page may never lose focus: ask after a few seconds.
+  useEffect(() => {
+    if (!followUp) return;
+    const back = () => {
+      if (document.visibilityState !== "visible" || !pending.current) return;
+      const { channel, timer } = pending.current;
+      if (timer) clearTimeout(timer);
+      pending.current = null;
+      setFeedbackChannel(channel);
+      setFeedbackOpen(true);
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+      if (pending.current?.timer) clearTimeout(pending.current.timer);
+    };
+  }, [followUp]);
+
+  const startContact = (channel: "CALL" | "WHATSAPP") => {
+    if (!followUp) return;
+    const timer = setTimeout(() => {
+      if (pending.current && document.visibilityState === "visible" && document.hasFocus()) {
+        pending.current = null;
+        setFeedbackChannel(channel);
+        setFeedbackOpen(true);
+      }
+    }, 8000);
+    pending.current = { channel, timer };
+  };
 
   return (
+    <>
     <Dialog>
       <DialogTrigger asChild>
         {asButton ? (
@@ -70,7 +112,7 @@ export default function PhoneActionLink({
         <div className="grid gap-3 pt-2">
           <DialogClose asChild>
             <Button asChild className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left">
-              <a href={`tel:${whatsappPhone ? `+${whatsappPhone}` : phone}`}>
+              <a href={`tel:${whatsappPhone ? `+${whatsappPhone}` : phone}`} onClick={() => startContact("CALL")}>
                 <Phone className="h-4 w-4" />
                 Appeler avec l’application Téléphone
               </a>
@@ -82,6 +124,7 @@ export default function PhoneActionLink({
                 href={`https://wa.me/${whatsappPhone}`}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => startContact("WHATSAPP")}
               >
                 <WhatsAppIcon className="h-4 w-4" />
                 Ouvrir dans WhatsApp
@@ -91,5 +134,16 @@ export default function PhoneActionLink({
         </div>
       </DialogContent>
     </Dialog>
+    {followUp && feedbackChannel && (
+      <CallFeedbackDialog
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
+        clientId={followUp.clientId}
+        listingId={followUp.listingId}
+        name={followUp.name}
+        channel={feedbackChannel}
+      />
+    )}
+    </>
   );
 }

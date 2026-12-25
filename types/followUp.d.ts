@@ -16,6 +16,8 @@ export type FollowUpFilters = {
   status?: "PENDING" | "DONE" | "OVERDUE" | "CANCELLED";
   channel?: "CALL" | "EMAIL" | "WHATSAPP" | "VISIT";
   context?: "CLIENT" | "LISTING";
+  /** todo: to do, the closest reminder first; history: done or cancelled, latest first. */
+  view?: "todo" | "history";
   search?: string;
   page?: number;
   limit?: number;
