@@ -41,6 +41,7 @@ import {
 } from "@/lib/actions/document.action";
 import { PropertyDesignationInput } from "@/components/documents/PropertyDesignationInput";
 import { documentClientQuality, propertyDesignation } from "@/lib/documents/form-values";
+import { OWNER_MANDATE_IDS } from "@/lib/mandates";
 import { designationParts, type DocumentEditData } from "@/lib/documents/edit-values";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -66,7 +67,7 @@ interface DocumentGenerationFormProps {
 }
 
 // For these mandates the client is the owner of the property: choosing the property can fill the client.
-const OWNER_MANDATES = new Set(["mandat-vente", "mandat-mise-en-location"]);
+const OWNER_MANDATES = new Set(OWNER_MANDATE_IDS);
 // Which properties each model may pick: rental mandates show rentals only, sale and purchase mandates
 // show properties for sale only; the bon de visite shows them all.
 const LISTING_STATUSES: Record<string, string[]> = {

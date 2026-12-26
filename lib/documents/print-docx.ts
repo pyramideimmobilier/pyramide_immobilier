@@ -37,7 +37,9 @@ async function renderDocx(file: Blob) {
   // docx-preview empties <head> while rendering: add the page styles afterwards.
   const style = doc.createElement("style");
   // The capture draws text a few pixels low: the room under a cell's text keeps its last line off the border.
-  style.textContent = MODEL_FONTS + "td{padding-bottom:7px!important}@page{margin:0}body{margin:0;background:#fff}.docx-wrapper{background:#fff!important;padding:0!important}.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important}";
+  // Phones enlarge the text of a page wider than their screen (Safari on iPhone): the lines then no longer
+  // fit the A4 page, which overflows onto a third one. The size of the model is kept everywhere.
+  style.textContent = MODEL_FONTS + "html,body,body *{-webkit-text-size-adjust:100%!important;text-size-adjust:100%!important}td{padding-bottom:7px!important}@page{margin:0}body{margin:0;background:#fff}.docx-wrapper{background:#fff!important;padding:0!important}.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important}";
   doc.head.appendChild(style);
   // Let images and fonts load before printing or capturing.
   await Promise.all(Array.from(doc.images).map((image) => image.complete ? null : new Promise((resolve) => { image.onload = image.onerror = resolve; })));

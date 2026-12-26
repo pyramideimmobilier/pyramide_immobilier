@@ -4,6 +4,8 @@
 
 /** Templates that are mandates, as in lib/documents/agency-model-templates.ts. */
 export const MANDATE_TEMPLATE_IDS = ["mandat-vente", "mandat-mise-en-location", "mandat-achat", "mandat-recherche-location"];
+/** For these mandates the client is the owner of the property. */
+export const OWNER_MANDATE_IDS = ["mandat-vente", "mandat-mise-en-location"];
 export const isMandate = (templateId?: string) => Boolean(templateId && MANDATE_TEMPLATE_IDS.includes(templateId));
 
 /** Days before the end when the agent and the manager are warned, and when the date shows in orange. */
