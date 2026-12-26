@@ -9,7 +9,6 @@ import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import handleError from "@/lib/handlers/error";
 import { formatError, getTemplateById, todayForDocuments } from "../documents/template-config";
 import { LEASE_DURATION, MANDATE_DURATION, SIGN_PLACE } from "../documents/agency-model-templates";
-import { amountInWords } from "../documents/amount-words";
 import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
 import { birthPlaceLabels, clientDetailsPatch, documentClientQuality, nameCompletes } from "@/lib/documents/form-values";
@@ -434,11 +433,6 @@ export async function generateDocument(
       templateData[placeholder] = formattedValue;
     }
     if (number) templateData.MANDATE_NUMBER = number;
-    // Attestation de versement: the amount in words comes from the amount typed.
-    if ("AMOUNT_WORDS" in templateData) {
-      const words = typeof data.paymentAmount === "string" ? amountInWords(data.paymentAmount) : undefined;
-      if (words) templateData.AMOUNT_WORDS = ` ${words} `;
-    }
     // Bon de visite: the visitor of the table is the name typed for it, or else the client who signs above.
     if (template.id === "bon-visite" && "VISIT_VISITOR" in templateData) {
       const typed = (value: unknown) => (typeof value === "string" ? value.trim() : "");

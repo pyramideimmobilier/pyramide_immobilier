@@ -218,8 +218,6 @@ const MODELS: DocumentTemplate[] = [
       field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "....................................................."),
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "....................................................."),
       field("paymentAmount", "AMOUNT", "Montant versé", "..........................", { section: "property" }),
-      // Written in words by the server from the amount.
-      field("paymentAmountWords", "AMOUNT_WORDS", "Montant en lettres", "..................................................", { hidden: true }),
       field("paymentDate", "PAYMENT_DATE", "Date du versement", "......./......../.........", { section: "property", todayDefault: true }),
       field("paymentReason", "PAYMENT_REASON", "Motif", "....................", { section: "property", options: ["Réservation du bien", "Acompte", "Avance", "Honoraires"] }),
       field("paymentMode", "PAYMENT_MODE", "Mode de paiement", "....................", { section: "property", options: ["Espèces", "Chèque", "Virement"] }),
