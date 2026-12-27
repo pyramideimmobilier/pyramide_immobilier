@@ -98,7 +98,7 @@ export default function UserForm({ user, mode = "create" }: UserFormProps) {
                 : "L'utilisateur a été ajouté avec succès",
             }
           );
-          router.push(ROUTES.USERS);
+          router.replace(ROUTES.USERS);
         } else {
           toast.error("Erreur", {
             description: result.error?.message || "Une erreur est survenue",

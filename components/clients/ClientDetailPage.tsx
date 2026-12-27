@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -172,15 +171,6 @@ export default function ClientDetailPage({
   return (
     <section className="container py-6 space-y-6">
       <SetBreadcrumbTitle title={client.referenceCode} />
-      {/* Back link */}
-      <Link
-        href={ROUTES.CLIENTS_DASHBOARD}
-        className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Retour aux clients
-      </Link>
-
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-wrap">

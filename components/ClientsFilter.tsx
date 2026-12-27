@@ -56,7 +56,7 @@ export default function ClientsFilter({
     if (leadSource) params.set("leadSource", leadSource);
 
     startTransition(() => {
-      router.push(`?${params.toString()}`, { scroll: false });
+      router.replace(`?${params.toString()}`, { scroll: false });
     });
   };
 
@@ -75,7 +75,7 @@ export default function ClientsFilter({
       if (view) params.set("view", view);
 
       const query = params.toString();
-      router.push(`${window.location.pathname}${query ? `?${query}` : ""}`, {
+      router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, {
         scroll: false,
       });
     });

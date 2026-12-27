@@ -69,7 +69,7 @@ export function NegotiationsFilter({
     else params.delete("maxPrice");
 
     startTransition(() => {
-      router.push(`?${params.toString()}`, { scroll: false });
+      router.replace(`?${params.toString()}`, { scroll: false });
     });
   };
 
@@ -90,7 +90,7 @@ export function NegotiationsFilter({
 
     startTransition(() => {
       const query = params.toString();
-      router.push(query ? `?${query}` : window.location.pathname, {
+      router.replace(query ? `?${query}` : window.location.pathname, {
         scroll: false,
       });
     });

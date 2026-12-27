@@ -63,7 +63,7 @@ export function VisitsFilter({
     else params.delete("dateTo");
 
     startTransition(() => {
-      router.push(`?${params.toString()}`, { scroll: false });
+      router.replace(`?${params.toString()}`, { scroll: false });
     });
   };
 
@@ -82,7 +82,7 @@ export function VisitsFilter({
 
     startTransition(() => {
       const query = params.toString();
-      router.push(query ? `?${query}` : window.location.pathname, {
+      router.replace(query ? `?${query}` : window.location.pathname, {
         scroll: false,
       });
     });

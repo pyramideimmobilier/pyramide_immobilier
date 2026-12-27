@@ -230,7 +230,12 @@ export default async function AgentSupervisionPage({
             head={["Date", "Client", "Bien", "Statut"]}
             rows={visits.map((visit) => ({
               key: visit._id,
-              href: ROUTES.VISIT_DETAIL(visit._id),
+              // No visit page: open the client's fiche, where the visit is followed up.
+              href: visit.client?._id
+                ? ROUTES.CLIENT_DETAIL(visit.client._id)
+                : visit.listing?._id
+                  ? ROUTES.LISTING_DETAIL_DASHBOARD(visit.listing._id)
+                  : `${ROUTES.VISITS}?agentId=${agentId}`,
               cells: [
                 formatDate(new Date(visit.scheduledAt)),
                 visit.client

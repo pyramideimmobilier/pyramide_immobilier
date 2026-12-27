@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DocumentRegister } from "@/components/documents/DocumentRegister";
 import { fetchGeneratedDocuments } from "@/lib/actions/document.action";
@@ -24,11 +24,8 @@ export default async function DocumentHistoryPage({ searchParams }: { searchPara
 
   return (
     <div className="container mx-auto space-y-6 p-4 sm:p-6">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-end gap-2">
         <h1 className="sr-only">Registre</h1>
-        <Button asChild variant="ghost" className="max-sm:px-1!">
-          <Link href="/dashboard/documents"><ArrowLeft className="size-4" />Retour</Link>
-        </Button>
         <Button asChild className="max-sm:px-3!">
           <Link href="/dashboard/documents"><Plus className="size-4" />Ajouter un mandat</Link>
         </Button>

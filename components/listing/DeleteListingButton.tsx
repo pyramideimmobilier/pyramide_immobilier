@@ -32,7 +32,7 @@ export function DeleteListingButton({ listingId }: DeleteListingButtonProps) {
     const result = await deleteListing(listingId);
     if (result.success) {
       toast.success("Annonce supprimée avec succès");
-      router.push(ROUTES.LISTINGS_DASHBOARD);
+      router.replace(ROUTES.LISTINGS_DASHBOARD);
     } else {
       toast.error(result.error?.message || "Erreur lors de la suppression");
       setLoading(false);
