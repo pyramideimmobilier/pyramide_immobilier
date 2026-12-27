@@ -4,8 +4,6 @@ import { assistantCreationId } from "@/lib/assistant-creation-id";
 import {
   Listing,
   Client,
-  Negotiation,
-  Visit,
   User,
   ReferenceCounter,
   ArchiveRequest,
@@ -151,6 +149,7 @@ export async function createListing(
 
     // 3. Create the required seller client
     const {
+      sellerProfileKind,
       sellerFirstName,
       sellerLastName,
       sellerPhone,
@@ -187,7 +186,7 @@ export async function createListing(
 
     const sellerId = existingSeller?._id ?? (await Client.create({
       referenceCode: sellerReferenceCode,
-      profileKind: "INDIVIDUAL",
+      profileKind: sellerProfileKind ?? "INDIVIDUAL",
       type: "SELLER",
       firstName: sellerFirstName,
       lastName: sellerLastName,
@@ -1085,6 +1084,7 @@ export async function updateListing(
           $unset: { offeredPrice: 1 },
         }),
         // Do not overwrite agent or seller form-only fields
+        sellerProfileKind: undefined,
         sellerFirstName: undefined,
         sellerLastName: undefined,
         sellerPhone: undefined,
@@ -1110,6 +1110,7 @@ export async function updateListing(
           firstName: parsedParams.sellerFirstName ?? "",
           lastName: parsedParams.sellerLastName ?? "",
           phone: parsedParams.sellerPhone,
+          ...(parsedParams.sellerProfileKind && { profileKind: parsedParams.sellerProfileKind }),
           ...(parsedParams.sellerPhone2 && { phone2: parsedParams.sellerPhone2 }),
           ...(parsedParams.sellerEmail && { email: parsedParams.sellerEmail }),
         },
@@ -1882,180 +1883,6 @@ export async function submitListingForValidation(
     revalidatePath(ROUTES.LISTING_DETAIL_DASHBOARD(listingId));
 
     return { success: true, status: 200 };
-  } catch (error) {
-    return handleError(error) as ErrorResponse;
-  }
-}
-
-export interface ActiveListingWithVisits {
-  _id: string;
-  referenceCode?: string;
-  title?: string;
-  pipelineStatus?: string;
-  blockedUntil?: string | Date;
-  location?: { city?: string; address?: string };
-  propertyType?: string;
-  price?: number;
-  visits: Array<{
-    _id: string;
-    scheduledAt: string | Date;
-    status: string;
-    client?: {
-      _id: string;
-      referenceCode: string;
-      firstName?: string;
-      lastName?: string;
-      phone: string;
-    };
-  }>;
-}
-
-export interface MyApprovedListing {
-  _id: string;
-  referenceCode?: string;
-  title?: string;
-  pipelineStatus: string;
-  photoVisitScheduledAt?: string | Date;
-  location?: { city?: string };
-  propertyType?: string;
-}
-
-export async function fetchMyApprovedListings({
-  page = 1,
-  limit = 10,
-}: { page?: number; limit?: number } = {}): Promise<
-  ActionResponse<MyApprovedListing[]>
-> {
-  const user = await getUserBySessionEmail();
-  if (!user?.data) {
-    return { success: false, error: { message: "Non autorisé" }, status: 401 };
-  }
-
-  try {
-    await dbConnect();
-
-    const filter = {
-      agent: user.data._id,
-      isValidated: true,
-      archived: { $ne: true },
-      pipelineStatus: "PHOTO_VISIT_PENDING",
-    };
-    const safePage = Math.max(1, page);
-    const safeLimit = Math.max(1, Math.min(limit, 50));
-    const [listings, total] = await Promise.all([
-      Listing.find(filter)
-      .select(
-        "referenceCode title pipelineStatus photoVisitScheduledAt location propertyType"
-      )
-      .sort({ validatedAt: -1, createdAt: -1 })
-      .skip((safePage - 1) * safeLimit)
-      .limit(safeLimit)
-      .lean(),
-      Listing.countDocuments(filter),
-    ]);
-
-    return {
-      success: true,
-      data: JSON.parse(JSON.stringify(listings)),
-      total,
-      status: 200,
-    };
-  } catch (error) {
-    return handleError(error) as ErrorResponse;
-  }
-}
-
-export async function fetchMyActiveListings({
-  page = 1,
-  limit = 10,
-}: { page?: number; limit?: number } = {}): Promise<
-  ActionResponse<ActiveListingWithVisits[]>
-> {
-  const user = await getUserBySessionEmail();
-  if (!user?.data) {
-    return { success: false, error: { message: "Non autorisé" }, status: 401 };
-  }
-
-  try {
-    await dbConnect();
-
-    const activeNegotiations = await Negotiation.find({
-      agent: user.data._id,
-      status: { $in: ["ACTIVE", "CLOSING"] },
-    })
-      .select("listing")
-      .lean();
-
-    const negotiatedListingIds = activeNegotiations.map((n) => n.listing);
-
-    const ownershipFilter: FilterQuery<Listing> =
-      negotiatedListingIds.length > 0
-        ? {
-            $or: [
-              { agent: user.data._id },
-              { _id: { $in: negotiatedListingIds } },
-            ],
-          }
-        : { agent: user.data._id };
-
-    const filter = {
-      ...ownershipFilter,
-      pipelineStatus: { $in: ["ACTIVE", "UNDER_NEGOTIATION", "CLOSING"] },
-      archived: { $ne: true },
-    };
-    const safePage = Math.max(1, page);
-    const safeLimit = Math.max(1, Math.min(limit, 50));
-    const [listings, total] = await Promise.all([
-      Listing.find(filter)
-      .select(
-        "referenceCode title pipelineStatus blockedUntil location propertyType price"
-      )
-      .sort({ updatedAt: -1, createdAt: -1 })
-      .skip((safePage - 1) * safeLimit)
-      .limit(safeLimit)
-      .lean(),
-      Listing.countDocuments(filter),
-    ]);
-
-    if (!listings.length) {
-      return { success: true, data: [], total, status: 200 };
-    }
-
-    const listingIds = listings.map((l) => l._id);
-
-    const visits = await Visit.find({
-      listing: { $in: listingIds },
-      status: "SCHEDULED",
-    })
-      .populate("client", "referenceCode firstName lastName phone")
-      .select("listing scheduledAt status client")
-      .sort({ scheduledAt: 1 })
-      .lean();
-
-    const visitsByListing: Record<string, typeof visits> = {};
-    for (const v of visits) {
-      const lid = v.listing.toString();
-      if (!visitsByListing[lid]) visitsByListing[lid] = [];
-      visitsByListing[lid].push(v);
-    }
-
-    const data = listings.map((l) => ({
-      ...l,
-      _id: String(l._id),
-      visits: (visitsByListing[String(l._id)] ?? []).map((v) => ({
-        _id: String(v._id),
-        scheduledAt: v.scheduledAt,
-        status: v.status,
-        client: v.client as ActiveListingWithVisits["visits"][number]["client"],
-      })),
-    }));
-
-    return {
-      success: true,
-      data: JSON.parse(JSON.stringify(data)),
-      total,
-      status: 200,
-    };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }

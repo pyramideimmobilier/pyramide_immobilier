@@ -1,8 +1,13 @@
 import { Suspense } from "react";
 import {
   fetchNegotiations,
+  fetchPendingNegotiationRequests,
   fetchPendingNegotiationVerificationCount,
 } from "@/lib/actions/negotiation.action";
+import {
+  NegotiationRequest,
+  NegotiationRequestsList,
+} from "@/components/negotiations/NegotiationRequestsList";
 import { ListingsSkeleton } from "@/components/skeletons/ListingsSkeleton";
 import {
   NegotiationsList,
@@ -55,6 +60,16 @@ async function NegotiationsContent({
 }) {
   const user = await getUserBySessionEmail();
   const isManager = isElevatedRole(user.data?.role ?? "");
+
+  // The gérant approves or refuses the negotiations waiting for verification here.
+  if (isManager && searchParams.status === "PENDING_VERIFICATION") {
+    const requestsResult = await fetchPendingNegotiationRequests();
+    return (
+      <NegotiationRequestsList
+        requests={(requestsResult.data?.negotiations ?? []) as unknown as NegotiationRequest[]}
+      />
+    );
+  }
 
   const pageParam = Number(searchParams.page ?? 1);
   const page = Number.isFinite(pageParam) ? Math.max(1, pageParam) : 1;

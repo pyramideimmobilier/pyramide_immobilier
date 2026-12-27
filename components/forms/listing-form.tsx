@@ -149,6 +149,7 @@ export default function ListingForm({
           isFeatured: initialData.isFeatured,
           isPremium: initialData.isPremium,
           isPublished: initialData.isPublished,
+          sellerProfileKind: client?.profileKind ?? "INDIVIDUAL",
           sellerFirstName: client?.firstName ?? "",
           sellerLastName: client?.lastName ?? "",
           sellerPhone: client?.phone ?? "",
@@ -193,6 +194,7 @@ export default function ListingForm({
           documents: [],
           isFeatured: false,
           isPublished: false,
+          sellerProfileKind: "INDIVIDUAL",
           sellerFirstName: "",
           sellerLastName: "",
           sellerPhone: "",
@@ -393,6 +395,27 @@ export default function ListingForm({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                <FormField
+                  control={form.control}
+                  name="sellerProfileKind"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Profil du propriétaire</FormLabel>
+                      <Select value={field.value ?? "INDIVIDUAL"} onValueChange={field.onChange}>
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="INDIVIDUAL">Client particulier</SelectItem>
+                          <SelectItem value="BROKER">Courtier immobilier</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
                 <div className="grid grid-cols-2 gap-4">
                   <FormField
                     control={form.control}

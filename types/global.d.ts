@@ -263,9 +263,28 @@ interface Client {
   >;
   hasPendingArchiveRequest?: boolean;
   canCancelPendingArchiveRequest?: boolean;
+  /** In the clients list: the client's demands, the most advanced open one first. */
+  demands?: ClientDemandSummary[];
 
   createdAt: Date;
   updatedAt: Date;
+}
+
+interface ClientDemandSummary {
+  _id: string;
+  type: "BUYER" | "RENTER" | "INVESTOR";
+  status: import("@/constants/demands").DemandStatus;
+  budgetMin?: number;
+  budgetMax?: number;
+  priceCurrency?: "DZD" | "EUR" | "USD";
+  city?: string;
+  preferredLocation?: string;
+  wantedPropertyType?: string;
+  wantedLayoutNotation?: "F" | "T";
+  rooms?: number;
+  roomsMax?: number;
+  wantedArea?: number;
+  furnished?: boolean;
 }
 
 interface FollowUp {

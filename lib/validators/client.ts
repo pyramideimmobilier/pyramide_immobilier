@@ -118,8 +118,15 @@ export const updateClientAgentSchema = z.object({
 });
 
 export const fetchClientsWithPipelineSchema = fetchClientsSchema.extend({
+  // A client state (NEW, QUALIFIED) or a demand state (COLD … CLOSING); the old stages are still accepted.
   pipelineStage: z
     .enum([
+      "NEW",
+      "QUALIFIED",
+      "COLD",
+      "LUKEWARM",
+      "HOT",
+      "CLOSING",
       "LEAD",
       "PHASE_1_REVIEW",
       "PHASE_2_REVIEW",

@@ -9,13 +9,20 @@ import { Plus } from "lucide-react";
 import { fetchAllFollowUps } from "@/lib/actions/followUp.action";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { fetchAgents } from "@/lib/actions/users.action";
-import { FollowUpFeed } from "@/components/followUp/FollowUpFeed";
+import { FollowUpList } from "@/components/followUp/FollowUpList";
 import { FollowUpsTabs } from "@/components/followUp/FollowUpsTabs";
 import FollowUpsFilter from "@/components/FollowUpsFilter";
 import { PaginationControls } from "@/components/PaginationControls";
 import { FollowUpFilters } from "@/types/followUp";
 
-const FOLLOW_UPS_PER_PAGE = 10;
+const FOLLOW_UPS_PER_PAGE = 25;
+
+const VIEWS = [
+  { value: "todo", label: "À faire" },
+  { value: "history", label: "Historique" },
+  { value: "all", label: "Tout" },
+] as const;
+type View = (typeof VIEWS)[number]["value"];
 
 type SearchParams = {
   tab?: string;
@@ -25,7 +32,12 @@ type SearchParams = {
   channel?: string;
   search?: string;
   page?: string;
+  view?: string;
 };
+
+function currentView(params: SearchParams): View {
+  return VIEWS.some((v) => v.value === params.view) ? (params.view as View) : "todo";
+}
 
 async function FollowUpsContent({
   tab,
@@ -44,6 +56,8 @@ async function FollowUpsContent({
     limit: FOLLOW_UPS_PER_PAGE,
     context: tab === "listings" ? "LISTING" : "CLIENT",
   };
+  const view = currentView(searchParams);
+  if (view !== "all") filterParams.view = view;
 
   if (searchParams.agentId && searchParams.agentId !== "__all__") {
     filterParams.agentId = searchParams.agentId;
@@ -82,19 +96,23 @@ async function FollowUpsContent({
   if (!followUps || total === 0) {
     return (
       <div className="text-center text-muted-foreground py-20">
-        {tab === "listings"
-          ? "Aucun suivi d'annonce trouvé."
-          : "Aucun suivi trouvé."}
+        {view === "todo"
+          ? "Rien à faire pour l’instant."
+          : tab === "listings"
+            ? "Aucun suivi d'annonce trouvé."
+            : "Aucun suivi trouvé."}
       </div>
     );
   }
 
   return (
     <>
-      <FollowUpFeed
+      <p className="text-sm text-muted-foreground">
+        {total} suivi{total > 1 ? "s" : ""} · cliquez sur une ligne pour ouvrir la fiche
+      </p>
+      <FollowUpList
         followUps={followUps}
-        total={total}
-        userRole={currentUser.data?.role}
+        showAgent={["ADMIN", "MANAGER", "DEVELOPER"].includes(currentUser.data?.role ?? "")}
       />
       <PaginationControls currentPage={page} totalPages={totalPages} />
     </>
@@ -133,6 +151,24 @@ export default async function FollowUpsPage({
 
       <FollowUpsTabs active={tab} />
 
+      <div className="flex flex-wrap gap-1.5">
+        {VIEWS.map((v) => {
+          const query = new URLSearchParams();
+          if (tab === "listings") query.set("tab", "listings");
+          if (v.value !== "todo") query.set("view", v.value);
+          const active = currentView(params) === v.value;
+          return (
+            <Link
+              key={v.value}
+              href={`${ROUTES.FOLLOWUPS}${query.toString() ? `?${query}` : ""}`}
+              className={`rounded-full border px-3 py-1 text-sm transition-colors ${active ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+            >
+              {v.label}
+            </Link>
+          );
+        })}
+      </div>
+
       {tab === "listings" && (
         <p className="text-sm text-muted-foreground">
           Les suivis d&apos;annonces s&apos;ajoutent directement depuis la
@@ -151,7 +187,7 @@ export default async function FollowUpsPage({
         }
       />
 
-      <Suspense key={tab} fallback={<TableSkeleton />}>
+      <Suspense key={`${tab}-${currentView(params)}`} fallback={<TableSkeleton />}>
         <FollowUpsContent tab={tab} searchParams={params} />
       </Suspense>
     </section>

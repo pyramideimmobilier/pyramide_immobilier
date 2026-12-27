@@ -42,7 +42,7 @@ export default async function ListingMatchingPanel({ listing }: Props) {
           <div className="space-y-2">
             {clients.map((client) => (
               <Link
-                key={client._id}
+                key={client.demandId}
                 href={ROUTES.CLIENT_DETAIL(client._id)}
                 className="flex items-center justify-between p-3 rounded-lg border hover:bg-muted/50 transition-colors"
               >

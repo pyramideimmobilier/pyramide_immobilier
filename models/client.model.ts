@@ -60,6 +60,8 @@ export interface IClient {
 
   qualificationStatus: QualificationStatus;
   qualificationNotes?: string;
+  /** The state before the move to client states (kept by the migration). */
+  legacyQualificationStatus?: string;
 
   // Pipeline fields
   pipelineStage: PipelineStage;
@@ -159,6 +161,7 @@ const clientSchema = new Schema<IClient>(
       default: "NEW",
     },
     qualificationNotes: String,
+    legacyQualificationStatus: String,
 
     // Pipeline
     pipelineStage: {

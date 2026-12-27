@@ -1,6 +1,7 @@
 "use server";
 
 import fs from "fs/promises";
+import { withMainDemandCriteria } from "@/lib/demand-sync";
 import path from "path";
 import PizZip from "pizzip";
 import Docxtemplater from "docxtemplater";
@@ -202,7 +203,9 @@ export async function fetchClientByReferenceCode(
       };
     }
 
-    return { success: true, data: JSON.parse(JSON.stringify(client)) };
+    // What the client looks for comes from its main demand.
+    const [withCriteria] = await withMainDemandCriteria([client as { _id: unknown }]);
+    return { success: true, data: JSON.parse(JSON.stringify(withCriteria)) };
   } catch (error) {
     return handleError(error) as ErrorResponse;
   }

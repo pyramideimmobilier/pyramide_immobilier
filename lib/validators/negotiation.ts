@@ -14,6 +14,7 @@ export const openNegotiationSchema = z.object({
   listingId: z.string().min(1, "Annonce requise"),
   clientId: z.string().min(1, "Client requis"),
   visitId: z.string().optional(),
+  demandId: z.string().optional(),
   blockHours: z.number().int().min(24).max(2160).optional(),
   notes: z.string().trim().optional(),
   document: negotiationDocumentSchema.optional(),

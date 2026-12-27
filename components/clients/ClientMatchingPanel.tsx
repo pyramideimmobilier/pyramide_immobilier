@@ -4,19 +4,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import ROUTES from "@/constants/routes";
 import {
-  matchClientToListings,
+  matchDemandToListings,
   MatchedListing,
 } from "@/lib/actions/matching.action";
+import type { ClientDemand } from "@/lib/actions/demand.action";
+import { describeDemandProperty, getDemandTypeLabel } from "@/constants/demands";
 import { formatPriceAlgeria } from "@/lib/utils";
 
 interface Props {
-  client: Client;
+  demand: ClientDemand;
 }
 
-export default async function ClientMatchingPanel({ client }: Props) {
-  if (client.type !== "BUYER" && client.type !== "RENTER") return null;
-
-  const result = await matchClientToListings(client._id);
+/** The agency's listings that answer one demand. */
+export default async function ClientMatchingPanel({ demand }: Props) {
+  const result = await matchDemandToListings(demand._id);
   const listings: MatchedListing[] = result.success ? (result.data ?? []) : [];
 
   return (
@@ -24,6 +25,9 @@ export default async function ClientMatchingPanel({ client }: Props) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           Annonces correspondantes
+          <span className="text-sm font-normal text-muted-foreground">
+            · {getDemandTypeLabel(demand.type)} · {describeDemandProperty(demand)}
+          </span>
           {listings.length > 0 && (
             <Badge variant="secondary">{listings.length}</Badge>
           )}
@@ -32,7 +36,7 @@ export default async function ClientMatchingPanel({ client }: Props) {
       <CardContent>
         {listings.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-8">
-            Aucune annonce ne correspond aux critères de ce client pour
+            Aucune annonce ne correspond aux critères de cette demande pour
             l&apos;instant.
           </p>
         ) : (

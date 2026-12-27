@@ -396,6 +396,14 @@ export default function ClientCreateForm() {
               )}
             />
 
+            {/* The search below becomes the client's first demand */}
+            <div className="border-t pt-4">
+              <p className="text-sm font-semibold">Première demande</p>
+              <p className="text-xs text-muted-foreground">
+                Ce que le client recherche. D’autres demandes pourront être ajoutées depuis sa fiche.
+              </p>
+            </div>
+
             {/* Budget */}
             <div className="grid grid-cols-3 gap-4">
               <FormField

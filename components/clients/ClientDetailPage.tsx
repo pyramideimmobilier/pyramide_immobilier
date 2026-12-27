@@ -13,7 +13,6 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { format } from "date-fns";
 import { toast } from "sonner";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,13 +31,17 @@ import {
 } from "@/components/ui/dialog";
 
 import ROUTES from "@/constants/routes";
-import { CLIENT_QUALIFICATIONS, getLeadSourceLabel } from "@/constants/values";
+import { getLeadSourceLabel } from "@/constants/values";
+import { getClientState } from "@/constants/demands";
 import { archiveClient, restoreClient } from "@/lib/actions/client.action";
 import { cancelClientArchiveRequest } from "@/lib/actions/archiveRequest.action";
 import type { ClientDealDoneSummary } from "@/lib/actions/negotiation.action";
 import { SetBreadcrumbTitle } from "@/components/navigation/BreadcrumbTitleContext";
 import ClientEditForm from "./ClientEditForm";
 import { FastTrackButton } from "@/components/FastTrackButton";
+import { FollowUpList } from "@/components/followUp/FollowUpList";
+import { QuickFollowUpForm } from "@/components/followUp/QuickFollowUpForm";
+import PhoneActionLink from "@/components/PhoneActionLink";
 
 const TYPE_LABELS: Record<string, string> = {
   BUYER: "Acheteur",
@@ -48,29 +51,13 @@ const TYPE_LABELS: Record<string, string> = {
   INTERMEDIARY: "Courtier immobilier",
 };
 
-const FOLLOWUP_TYPE_COLORS: Record<string, string> = {
-  COLD: "bg-blue-100 text-blue-800",
-  WARM: "bg-amber-100 text-amber-800",
-  HOT: "bg-red-100 text-red-800",
-  CUSTOM: "bg-gray-100 text-gray-800",
-};
 
-const FOLLOWUP_STATUS_COLORS: Record<string, string> = {
-  PENDING: "bg-orange-100 text-orange-800",
-  DONE: "bg-green-100 text-green-800",
-  CANCELLED: "bg-red-100 text-red-800",
-  OVERDUE: "bg-red-100 text-red-800",
-};
 
-const CHANNEL_LABELS: Record<string, string> = {
-  CALL: "Appel",
-  WHATSAPP: "WhatsApp",
-  EMAIL: "Email",
-  VISIT: "Visite",
-};
 
 interface ClientDetailPageProps {
   client: Client;
+  /** The client's demands, shown under the header. */
+  demandsSlot?: React.ReactNode;
   followUps: FollowUp[];
   dealDone?: ClientDealDoneSummary | null;
   canArchiveDirectly?: boolean;
@@ -78,6 +65,7 @@ interface ClientDetailPageProps {
 
 export default function ClientDetailPage({
   client,
+  demandsSlot,
   followUps,
   dealDone,
   canArchiveDirectly = false,
@@ -87,9 +75,7 @@ export default function ClientDetailPage({
   const [archiveReason, setArchiveReason] = useState("");
   const [isWorking, setIsWorking] = useState(false);
 
-  const qualificationLabel =
-    CLIENT_QUALIFICATIONS.find((q) => q.value === client.qualificationStatus)
-      ?.label ?? client.qualificationStatus;
+  const clientState = getClientState(client.qualificationStatus);
   const archiveReasonId = `archiveReason-${client._id}`;
   const archiveRequesterName = client.archiveRequestedBy
     ? [
@@ -204,10 +190,17 @@ export default function ClientDetailPage({
           <Badge variant="outline">{client.referenceCode}</Badge>
           <Badge>{client.profileKind === "BROKER" ? "Courtier immobilier" : TYPE_LABELS[client.type]}</Badge>
           <Badge variant="outline">Source : {getLeadSourceLabel(client.leadSource)}{client.leadSourceDetails ? ` · ${client.leadSourceDetails}` : ""}</Badge>
-          <Badge variant="secondary">{qualificationLabel}</Badge>
+          <Badge variant="outline" className={clientState.className}>{clientState.label}</Badge>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+        {client.phone && (
+          <PhoneActionLink
+            phone={client.phone}
+            asButton
+            followUp={{ clientId: client._id, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode }}
+          />
+        )}
         {!client.archived && <FastTrackButton entityType="CLIENT" entityId={client._id} active={client.isFastTrack} initialReason={client.fastTrackReason} />}
         {client.archived ? (
           <Button
@@ -345,6 +338,32 @@ export default function ClientDetailPage({
         </div>
       )}
 
+      {demandsSlot}
+
+      {/* Suivi: add in one step, then what is late, to do, and done */}
+      <Card id="suivi" className="scroll-mt-20">
+        <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+          <CardTitle>Suivi</CardTitle>
+          <Button asChild variant="outline" size="sm" className="gap-1.5">
+            <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
+              <Plus className="h-4 w-4" />
+              Suivi détaillé / visite
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {!client.archived && <QuickFollowUpForm clientId={client._id} />}
+          <FollowUpList
+            followUps={followUps}
+            showClient={false}
+            showAgent
+            historyLimit={8}
+            emptyText="Aucun suivi pour ce client pour l’instant."
+          />
+        </CardContent>
+      </Card>
+
+
       {/* Edit Form */}
       {client.documentIdentity && <Card>
         <CardHeader><CardTitle>Identité et documents</CardTitle></CardHeader>
@@ -367,90 +386,6 @@ export default function ClientDetailPage({
         </CardHeader>
         <CardContent>
           <ClientEditForm client={client} />
-        </CardContent>
-      </Card>
-
-      {/* Follow-ups */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Suivis associés</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
-            <Button className="mb-4 flex items-center gap-2">
-              Ajouter un suivi <Plus className="w-4 h-4" />
-            </Button>
-          </Link>
-          {followUps.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">
-              Aucun suivi associé à ce client.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {followUps.map((fu, index) => {
-                const listing = fu.listing as unknown as {
-                  title?: string;
-                  description?: string;
-                };
-
-                return (
-                  <div
-                    key={fu._id ?? index}
-                    className="flex items-start justify-between p-4 rounded-lg border"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`text-xs font-medium px-2 py-0.5 rounded-full ${FOLLOWUP_TYPE_COLORS[fu.type]}`}
-                        >
-                          {fu.type}
-                        </span>
-                        <Badge>
-                          {" "}
-                          {fu.agent.firstname} {fu.agent.lastname}
-                        </Badge>
-                        {fu.channel && (
-                          <span className="text-xs text-muted-foreground">
-                            {CHANNEL_LABELS[fu.channel]}
-                          </span>
-                        )}
-                      </div>
-
-                      {fu.title && (
-                        <p className="text-sm font-medium">{fu.title}</p>
-                      )}
-                      {fu.note && (
-                        <p className="text-sm text-muted-foreground">
-                          {fu.note}
-                        </p>
-                      )}
-                      {listing && (
-                        <p className="text-xs text-muted-foreground">
-                          Annonce :{" "}
-                          {listing.title ||
-                            listing.description?.slice(0, 60) ||
-                            "—"}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col items-end gap-1.5 shrink-0 ml-4">
-                      <span
-                        className={`text-xs font-medium px-2 py-0.5 rounded-full ${FOLLOWUP_STATUS_COLORS[fu.status || "PENDING"]}`}
-                      >
-                        {fu.status || "PENDING"}
-                      </span>
-                      {fu.reminderAt && (
-                        <span className="text-xs text-muted-foreground">
-                          {format(new Date(fu.reminderAt), "dd/MM/yyyy")}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </CardContent>
       </Card>
 

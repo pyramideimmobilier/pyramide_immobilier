@@ -92,7 +92,8 @@ export type ClientFilters = {
     | "NO_RESPONSE"
     | "NOT_RELEVANT"
     | "ARCHIVED";
-  pipelineStage?: PipelineStage;
+  /** A client state (NEW, QUALIFIED) or a demand state (COLD … CLOSING). */
+  pipelineStage?: PipelineStage | "NEW" | "QUALIFIED" | "COLD" | "LUKEWARM" | "HOT" | "CLOSING";
   clientTemperature?: ClientTemperature;
   wantedPropertyType?: string;
   agentId?: string;

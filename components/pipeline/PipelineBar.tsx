@@ -2,10 +2,31 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { PIPELINE_STAGE_UI } from "@/constants/pipeline-ui";
 import ROUTES from "@/constants/routes";
 import { cn } from "@/lib/utils";
-import { Clock3, Users } from "lucide-react";
+import {
+  BadgeCheck,
+  Clock3,
+  Flame,
+  Handshake,
+  Snowflake,
+  Thermometer,
+  Trophy,
+  UserPlus,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+
+/** Client states first, then the states of their demands. */
+const STAGES: { value: string; shortLabel: string; icon: LucideIcon; topBorder: string; iconColor: string; countColor: string }[] = [
+  { value: "NEW", shortLabel: "Nouveaux", icon: UserPlus, topBorder: "border-t-slate-400", iconColor: "text-slate-500", countColor: "text-slate-700" },
+  { value: "QUALIFIED", shortLabel: "Qualifiés", icon: BadgeCheck, topBorder: "border-t-emerald-500", iconColor: "text-emerald-500", countColor: "text-emerald-700" },
+  { value: "COLD", shortLabel: "Demande froide", icon: Snowflake, topBorder: "border-t-sky-500", iconColor: "text-sky-500", countColor: "text-sky-700" },
+  { value: "LUKEWARM", shortLabel: "Demande tiède", icon: Thermometer, topBorder: "border-t-amber-500", iconColor: "text-amber-500", countColor: "text-amber-700" },
+  { value: "HOT", shortLabel: "Demande chaude", icon: Flame, topBorder: "border-t-red-500", iconColor: "text-red-500", countColor: "text-red-700" },
+  { value: "IN_NEGOTIATION", shortLabel: "En négociation", icon: Handshake, topBorder: "border-t-purple-500", iconColor: "text-purple-500", countColor: "text-purple-700" },
+  { value: "CLOSING", shortLabel: "Closing", icon: Trophy, topBorder: "border-t-indigo-500", iconColor: "text-indigo-500", countColor: "text-indigo-700" },
+];
 
 interface Props {
   counts: { stage: string; count: number }[];
@@ -18,27 +39,17 @@ export function PipelineBar({
 }: Props) {
   const searchParams = useSearchParams();
   const activeStage = searchParams.get("stage");
-  const activeQualification = searchParams.get("qualification");
-  const isAllActive = !activeStage && !activeQualification;
+  const isAllActive = !activeStage;
 
   const countMap = Object.fromEntries(counts.map((c) => [c.stage, c.count]));
-  const total =
-    countMap.TOTAL ??
-    PIPELINE_STAGE_UI.filter(
-      (s) => s.value !== "ARCHIVED" && s.value !== "QUALIFIED"
-    ).reduce((sum, s) => sum + (countMap[s.value] ?? 0), 0);
+  const total = countMap.TOTAL ?? 0;
 
   function stageHref(value: string | undefined) {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("page");
     params.delete("qualification");
     if (value) {
-      if (value === "QUALIFIED") {
-        params.delete("stage");
-        params.set("qualification", "QUALIFIED");
-      } else {
-        params.set("stage", value);
-      }
+      params.set("stage", value);
     } else {
       params.delete("stage");
     }
@@ -46,7 +57,7 @@ export function PipelineBar({
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
       {/* "Tous" card */}
       <Link
         href={stageHref(undefined)}
@@ -77,15 +88,12 @@ export function PipelineBar({
       </Link>
 
       {/* Stage cards */}
-      {PIPELINE_STAGE_UI.map((stage) => {
+      {STAGES.map((stage) => {
         const count = countMap[stage.value] ?? 0;
         const hasPendingNegotiationVerification =
           stage.value === "IN_NEGOTIATION" &&
           pendingNegotiationVerificationCount > 0;
-        const isActive =
-          stage.value === "QUALIFIED"
-            ? activeQualification === "QUALIFIED"
-            : activeStage === stage.value;
+        const isActive = activeStage === stage.value;
         const Icon = stage.icon;
 
         return (

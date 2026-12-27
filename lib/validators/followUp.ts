@@ -30,6 +30,7 @@ export const fetchFollowUpsSchema = z.object({
   status: z.enum(["PENDING", "DONE", "OVERDUE", "CANCELLED"]).optional(),
   channel: z.enum(["CALL", "EMAIL", "WHATSAPP", "VISIT"]).optional(),
   context: z.enum(["CLIENT", "LISTING"]).optional(),
+  view: z.enum(["todo", "history"]).optional(),
   search: z.string().min(1).optional(),
   page: z.number().min(1).optional(),
   limit: z.number().min(1).max(100).optional(),
