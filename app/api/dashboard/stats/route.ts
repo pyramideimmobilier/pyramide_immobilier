@@ -4,8 +4,18 @@ import { NextResponse } from "next/server";
 import { toClientState, type ClientState } from "@/constants/demands";
 import { Types } from "mongoose";
 import dbConnect from "@/lib/mongoose";
-import { Listing, Client, FollowUp, User, Negotiation } from "@/models";
+import { fromZonedTime, toZonedTime } from "date-fns-tz";
+import { Listing, Client, FollowUp, User, Negotiation, Demand } from "@/models";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
+
+const ZONE = "Africa/Algiers";
+
+/** Midnight (Algiers) of the given Algiers calendar day, as an instant. */
+function algiersMidnight(year: number, month: number, day: number) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const d = new Date(Date.UTC(year, month, day));
+  return fromZonedTime(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T00:00:00`, ZONE);
+}
 
 function clientDisplayName(client: { firstName?: string; lastName?: string; referenceCode?: string }) {
   return [client.firstName, client.lastName].filter(Boolean).join(" ").trim() || client.referenceCode || "Client";
@@ -34,16 +44,20 @@ export async function GET() {
       : null;
 
     // Base filters scoped to the current user when not admin
-    const listingFilter = isAdmin || isAssistant ? { archived: { $ne: true } } : { agent: userId };
+    const listingFilter = isAdmin || isAssistant
+      ? { archived: { $ne: true } }
+      : { agent: userId, archived: { $ne: true } };
+    // As in the clients list: an owner (SELLER) counts as a client only once
+    // they have a demand of their own.
+    const clientsWithDemand = await Demand.distinct("client");
+    const listedClients = { $or: [{ type: { $ne: "SELLER" } }, { _id: { $in: clientsWithDemand } }] };
+    const ownClients = [{ assignedAgent: userId }, { createdBy: userId }];
     const clientFilter = isAdmin || isAssistant
-      ? { archived: false }
-      : {
-          archived: false,
-          $or: [{ assignedAgent: userId }, { createdBy: userId }],
-        };
+      ? { archived: { $ne: true }, $and: [listedClients] }
+      : { archived: { $ne: true }, $and: [listedClients, { $or: ownClients }] };
     const allClientsFilter = isAdmin || isAssistant
-      ? {}
-      : { $or: [{ assignedAgent: userId }, { createdBy: userId }] };
+      ? { $and: [listedClients] }
+      : { $and: [listedClients, { $or: ownClients }] };
     const followUpFilter = isAdmin ? {} : { agent: userId };
     const negotiationFilter = isAdmin
       ? {}
@@ -58,13 +72,29 @@ export async function GET() {
         : clientFilter;
     const activityFollowUpFilter = isAdmin ? {} : { agent: userId };
 
-    // 2. Calculate date ranges
+    // 2. Calculate date ranges, on the agency's calendar (Algiers), whatever
+    // the server's own time zone.
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
-    const startOfDay = new Date(now.setHours(0, 0, 0, 0));
-    const endOfDay = new Date(now.setHours(23, 59, 59, 999));
+    const local = toZonedTime(now, ZONE);
+    const [y, m, d] = [local.getFullYear(), local.getMonth(), local.getDate()];
+    const startOfMonth = algiersMidnight(y, m, 1);
+    const startOfLastMonth = algiersMidnight(y, m - 1, 1);
+    const startOfDay = algiersMidnight(y, m, d);
+    const endOfDay = new Date(algiersMidnight(y, m, d + 1).getTime() - 1);
+    // Open suivis: to do, whether or not a job has marked them late.
+    const openFollowUp = { status: { $in: ["PENDING", "OVERDUE"] } };
+    // Late: marked so, or still to do with its reminder already past.
+    const lateFollowUp = {
+      $or: [{ status: "OVERDUE" }, { status: "PENDING", reminderAt: { $lt: now } }],
+    };
+    // Done in a range: by completedAt, or updatedAt for those done before it existed.
+    const doneBetween = (from: Date, to?: Date) => {
+      const range = to ? { $gte: from, $lte: to } : { $gte: from };
+      return {
+        status: "DONE",
+        $or: [{ completedAt: range }, { completedAt: { $exists: false }, updatedAt: range }],
+      };
+    };
 
     // 3. Get all stats in parallel for better performance
     const [
@@ -116,19 +146,18 @@ export async function GET() {
       }),
       Listing.countDocuments({
         ...listingFilter,
-        createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth },
+        createdAt: { $gte: startOfLastMonth, $lt: startOfMonth },
       }),
 
       // Clients
       Client.countDocuments(clientFilter),
       Client.countDocuments({
         ...clientFilter,
-        qualificationStatus: "NEW",
+        qualificationStatus: { $in: ["NEW", "NEUTRAL", "NO_RESPONSE", null] },
       }),
       Client.countDocuments({
         ...clientFilter,
         qualificationStatus: { $in: ["QUALIFIED", "WARM", "HOT", "COLD"] },
-        type: { $in: ["BUYER", "RENTER"] },
       }),
       Client.countDocuments({
         ...allClientsFilter,
@@ -151,21 +180,18 @@ export async function GET() {
       }),
       Client.countDocuments({
         ...clientFilter,
-        createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth },
+        createdAt: { $gte: startOfLastMonth, $lt: startOfMonth },
       }),
 
       // Follow-ups
-      FollowUp.countDocuments({ ...followUpFilter, status: "PENDING" }),
-      FollowUp.countDocuments({ ...followUpFilter, status: "OVERDUE" }),
+      FollowUp.countDocuments({ ...followUpFilter, ...openFollowUp }),
+      FollowUp.countDocuments({ ...followUpFilter, ...lateFollowUp }),
       FollowUp.countDocuments({
         ...followUpFilter,
+        ...openFollowUp,
         reminderAt: { $gte: startOfDay, $lte: endOfDay },
       }),
-      FollowUp.countDocuments({
-        ...followUpFilter,
-        status: "DONE",
-        updatedAt: { $gte: startOfMonth },
-      }),
+      FollowUp.countDocuments({ ...followUpFilter, ...doneBetween(startOfMonth) }),
       Negotiation.countDocuments({
         ...negotiationFilter,
         status: {
@@ -338,14 +364,15 @@ export async function GET() {
                 archived: { $ne: true },
                 status: { $in: ["En Vente", "En Location"] },
               }),
-              Client.countDocuments({ assignedAgent: agent._id, archived: { $ne: true } }),
+              Client.countDocuments({ assignedAgent: agent._id, archived: { $ne: true }, $and: [listedClients] }),
               Client.countDocuments({
                 assignedAgent: agent._id,
                 archived: { $ne: true },
+                $and: [listedClients],
                 qualificationStatus: { $in: ["QUALIFIED", "WARM", "HOT", "COLD"] },
               }),
               FollowUp.countDocuments({ agent: agent._id }),
-              FollowUp.countDocuments({ agent: agent._id, status: "OVERDUE" }),
+              FollowUp.countDocuments({ agent: agent._id, ...lateFollowUp }),
               Negotiation.countDocuments({ agent: agent._id, status: "DEAL_DONE" }),
             ]);
 
@@ -396,6 +423,7 @@ export async function GET() {
       time: new Date(event.reminderAt).toLocaleTimeString("fr-FR", {
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: ZONE,
       }),
       type: event.type === "VISIT" ? "visit" : "followup",
       clientName: event.client
@@ -406,8 +434,7 @@ export async function GET() {
     // 6.6 Get completed today count
     const completedToday = await FollowUp.countDocuments({
       ...followUpFilter,
-      status: "DONE",
-      updatedAt: { $gte: startOfDay, $lte: endOfDay },
+      ...doneBetween(startOfDay, endOfDay),
     });
 
     const [priorityClientsRaw, priorityListingsRaw] = await Promise.all([
@@ -546,8 +573,8 @@ export async function GET() {
     // Sales trend (last 6 months)
     const salesData = [];
     for (let i = 5; i >= 0; i--) {
-      const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const nextMonth = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+      const date = algiersMidnight(y, m - i, 1);
+      const nextMonth = algiersMidnight(y, m - i + 1, 1);
 
       const sales = soldListingsForRevenue.filter((l) => {
         const updatedAt = new Date(l.updatedAt);
@@ -555,7 +582,7 @@ export async function GET() {
       });
 
       salesData.push({
-        month: date.toLocaleDateString("fr-FR", { month: "short" }),
+        month: date.toLocaleDateString("fr-FR", { month: "short", timeZone: ZONE }),
         sales: sales.length,
         revenue: sales.reduce((sum, s) => sum + (s.price || 0), 0) / 1000000, // Convert to millions
       });

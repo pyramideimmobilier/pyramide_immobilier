@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { endOfDay, endOfMonth, endOfWeek, endOfYear, startOfDay, startOfMonth, startOfWeek, startOfYear, subDays, subMonths, subWeeks } from "date-fns";
-import { fromZonedTime } from "date-fns-tz";
+import { fromZonedTime, toZonedTime } from "date-fns-tz";
 import { Types } from "mongoose";
 import dbConnect from "@/lib/mongoose";
-import { Client, Listing, Negotiation, User, Visit } from "@/models";
+import { Client, Demand, Listing, Negotiation, User, Visit } from "@/models";
 import { getUserBySessionEmail } from "@/lib/getUserBySessionEmail";
 import { isElevatedRole } from "@/constants/values";
 
@@ -11,7 +11,9 @@ const ZONE = "Africa/Algiers";
 type Period = "today" | "yesterday" | "this_week" | "last_week" | "this_month" | "last_month" | "this_year" | "custom";
 
 function getRange(period: Period, from?: string | null, to?: string | null) {
-  const now = new Date();
+  // The Algiers wall clock, so that the day and month bounds are the agency's
+  // whatever the server's own time zone; fromZonedTime turns them back into instants.
+  const now = toZonedTime(new Date(), ZONE);
   let start = startOfDay(now);
   let end = endOfDay(now);
   if (period === "yesterday") { start = startOfDay(subDays(now, 1)); end = endOfDay(subDays(now, 1)); }
@@ -31,14 +33,16 @@ export async function GET(request: NextRequest) {
   const period = (request.nextUrl.searchParams.get("period") || "this_month") as Period;
   const { start, end } = getRange(period, request.nextUrl.searchParams.get("from"), request.nextUrl.searchParams.get("to"));
   const createdAt = { $gte: start, $lte: end };
+  // As in the clients list: an owner (SELLER) counts as a client once they have a demand.
+  const listed = { $or: [{ type: { $ne: "SELLER" } }, { _id: { $in: await Demand.distinct("client") } }] };
   const activeClientStages = ["ACTIVE_SEARCH", "FOLLOW_UP", "IN_NEGOTIATION", "CLOSED"];
   const activeListingStages = ["ACTIVE", "UNDER_NEGOTIATION", "CLOSING", "SOLD"];
 
   const [totalClients, validatedClients, exploitedClients, hotClients, totalVisits, convertedClients, totalListings, validatedListings, exploitedListings, availableListings, fastTrackListings, sourceRows, agents] = await Promise.all([
-    Client.countDocuments({ archived: { $ne: true }, createdAt }),
-    Client.countDocuments({ archived: { $ne: true }, createdAt, $or: [{ phase1ApprovedAt: { $exists: true } }, { qualificationStatus: { $in: ["QUALIFIED", "WARM", "HOT", "COLD"] } }] }),
-    Client.countDocuments({ archived: { $ne: true }, createdAt, pipelineStage: { $in: activeClientStages } }),
-    Client.countDocuments({ archived: { $ne: true }, createdAt, $or: [{ qualificationStatus: "HOT" }, { clientTemperature: "HOT" }] }),
+    Client.countDocuments({ archived: { $ne: true }, createdAt, ...listed }),
+    Client.countDocuments({ archived: { $ne: true }, createdAt, $and: [listed, { $or: [{ phase1ApprovedAt: { $exists: true } }, { qualificationStatus: { $in: ["QUALIFIED", "WARM", "HOT", "COLD"] } }] }] }),
+    Client.countDocuments({ archived: { $ne: true }, createdAt, ...listed, pipelineStage: { $in: activeClientStages } }),
+    Client.countDocuments({ archived: { $ne: true }, createdAt, ...listed, clientTemperature: "HOT" }),
     Visit.countDocuments({ status: "COMPLETED", completedAt: createdAt }),
     Negotiation.distinct("client", { status: "DEAL_DONE", closedAt: createdAt }).then((ids) => ids.length),
     Listing.countDocuments({ archived: { $ne: true }, createdAt }),
@@ -60,8 +64,8 @@ export async function GET(request: NextRequest) {
     const agent = raw as unknown as { _id: Types.ObjectId; firstname?: string; lastname?: string; name?: string; role: string };
     const agentId = agent._id;
     const [clientsAssigned, clientsExploited, visits, reports, listingsEntered, listingsExploited, transactions] = await Promise.all([
-      Client.countDocuments({ assignedAgent: agentId, archived: { $ne: true }, createdAt }),
-      Client.countDocuments({ assignedAgent: agentId, archived: { $ne: true }, createdAt, pipelineStage: { $in: activeClientStages } }),
+      Client.countDocuments({ assignedAgent: agentId, archived: { $ne: true }, createdAt, ...listed }),
+      Client.countDocuments({ assignedAgent: agentId, archived: { $ne: true }, createdAt, ...listed, pipelineStage: { $in: activeClientStages } }),
       Visit.countDocuments({ agent: agentId, status: "COMPLETED", completedAt: createdAt }),
       Visit.countDocuments({ agent: agentId, status: "COMPLETED", completedAt: createdAt, clientFeedback: { $exists: true, $ne: "" } }),
       Listing.countDocuments({ agent: agentId, archived: { $ne: true }, createdAt }),
