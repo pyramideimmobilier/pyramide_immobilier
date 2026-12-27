@@ -969,6 +969,121 @@ export async function updateClientNotes(
   }
 }
 
+/* -------------------------------- Pièce d'identité -------------------------------- */
+
+export type ClientIdentityDocumentInput = {
+  publicId: string;
+  url: string;
+  secureUrl?: string;
+  originalFilename?: string;
+  format?: string;
+  resourceType?: string;
+  bytes?: number;
+};
+
+type ClientIdentityDocuments = NonNullable<Client["identityDocuments"]>;
+
+export async function addClientIdentityDocuments(
+  clientId: string,
+  documents: ClientIdentityDocumentInput[]
+): Promise<ActionResponse<ClientIdentityDocuments>> {
+  try {
+    if (!Types.ObjectId.isValid(clientId)) {
+      return { success: false, error: { message: "ID client invalide" }, status: 400 };
+    }
+    if (!documents.length) {
+      return { success: false, error: { message: "Aucun document à ajouter" }, status: 400 };
+    }
+
+    const user = await getUserBySessionEmail();
+    if (!user?.data) {
+      return { success: false, error: { message: "Utilisateur non autorisé" }, status: 401 };
+    }
+
+    await dbConnect();
+
+    const uploadedBy = user.data._id;
+    const uploadedAt = new Date();
+    const client = await Client.findByIdAndUpdate(
+      clientId,
+      {
+        $push: {
+          identityDocuments: {
+            $each: documents.map((document) => ({
+              publicId: document.publicId,
+              url: document.url,
+              secureUrl: document.secureUrl,
+              originalFilename: document.originalFilename,
+              format: document.format,
+              resourceType: document.resourceType,
+              bytes: document.bytes,
+              uploadedBy,
+              uploadedAt,
+            })),
+          },
+        },
+      },
+      { new: true }
+    )
+      .select("identityDocuments")
+      .lean<{ identityDocuments?: unknown[] }>();
+
+    if (!client) {
+      return { success: false, error: { message: "Client introuvable" }, status: 404 };
+    }
+
+    revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
+
+    return {
+      success: true,
+      data: JSON.parse(JSON.stringify(client.identityDocuments ?? [])),
+      status: 200,
+    };
+  } catch (error) {
+    return handleError(error) as ErrorResponse;
+  }
+}
+
+export async function removeClientIdentityDocument(
+  clientId: string,
+  documentId: string
+): Promise<ActionResponse<ClientIdentityDocuments>> {
+  try {
+    if (!Types.ObjectId.isValid(clientId) || !Types.ObjectId.isValid(documentId)) {
+      return { success: false, error: { message: "ID invalide" }, status: 400 };
+    }
+
+    const user = await getUserBySessionEmail();
+    if (!user?.data) {
+      return { success: false, error: { message: "Utilisateur non autorisé" }, status: 401 };
+    }
+
+    await dbConnect();
+
+    const client = await Client.findByIdAndUpdate(
+      clientId,
+      { $pull: { identityDocuments: { _id: new Types.ObjectId(documentId) } } },
+      { new: true }
+    )
+      .select("identityDocuments")
+      .lean<{ identityDocuments?: unknown[] }>();
+
+    if (!client) {
+      return { success: false, error: { message: "Client introuvable" }, status: 404 };
+    }
+
+    revalidatePath(ROUTES.CLIENT_DETAIL(clientId));
+
+    return {
+      success: true,
+      data: JSON.parse(JSON.stringify(client.identityDocuments ?? [])),
+      status: 200,
+    };
+  } catch (error) {
+    return handleError(error) as ErrorResponse;
+  }
+}
+
 /* -------------------------------- Archive / Restore -------------------------------- */
 
 export async function archiveClient(

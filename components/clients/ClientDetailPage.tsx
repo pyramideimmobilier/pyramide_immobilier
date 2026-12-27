@@ -37,6 +37,7 @@ import { cancelClientArchiveRequest } from "@/lib/actions/archiveRequest.action"
 import type { ClientDealDoneSummary } from "@/lib/actions/negotiation.action";
 import { SetBreadcrumbTitle } from "@/components/navigation/BreadcrumbTitleContext";
 import ClientEditForm from "./ClientEditForm";
+import { ClientIdentityDocuments } from "./ClientIdentityDocuments";
 import { FastTrackButton } from "@/components/FastTrackButton";
 import { FollowUpList } from "@/components/followUp/FollowUpList";
 import { QuickFollowUpForm } from "@/components/followUp/QuickFollowUpForm";
@@ -354,10 +355,11 @@ export default function ClientDetailPage({
       </Card>
 
 
-      {/* Edit Form */}
-      {client.documentIdentity && <Card>
+      {/* Identity: details gathered from documents, and the pièce d'identité itself */}
+      <Card>
         <CardHeader><CardTitle>Identité et documents</CardTitle></CardHeader>
-        <CardContent><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <CardContent className="space-y-6">
+          {client.documentIdentity && <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {[
             ["Adresse", client.address], ["Date de naissance", client.documentIdentity.birthDate],
             [client.documentIdentity.birthAbroad ? "Ville de naissance" : "Commune de naissance", client.documentIdentity.birthPlace || client.documentIdentity.commune],
@@ -367,8 +369,10 @@ export default function ClientDetailPage({
           ].filter(([, value]) => value).map(([label, value]) => <div key={label}>
             <dt className="text-sm text-muted-foreground">{label}</dt><dd className="font-medium">{value}</dd>
           </div>)}
-        </dl></CardContent>
-      </Card>}
+          </dl>}
+          <ClientIdentityDocuments clientId={client._id} documents={client.identityDocuments} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

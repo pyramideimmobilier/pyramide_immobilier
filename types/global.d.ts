@@ -209,6 +209,18 @@ interface Client {
   email?: string;
   address?: string;
   documentIdentity?: import("@/lib/documents/form-values").DocumentIdentity;
+  identityDocuments?: Array<{
+    _id?: string;
+    publicId: string;
+    url: string;
+    secureUrl?: string;
+    originalFilename?: string;
+    format?: string;
+    resourceType?: string;
+    bytes?: number;
+    uploadedBy?: string;
+    uploadedAt?: string | Date;
+  }>;
 
   budgetMin?: number;
   budgetMax?: number;
