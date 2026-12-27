@@ -48,7 +48,7 @@ function formatUploadDate(date?: string | Date) {
   }).format(new Date(date));
 }
 
-async function uploadDocument(
+export async function uploadDocument(
   file: File,
   folder: string
 ): Promise<ListingDocumentValue> {

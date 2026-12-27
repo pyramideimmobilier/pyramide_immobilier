@@ -4,20 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Handshake, Loader2, MapPin, Pencil, Plus, RotateCcw, Wallet, XCircle } from "lucide-react";
+import { Handshake, MapPin, Pencil, Plus, RotateCcw, Wallet, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -28,8 +21,6 @@ import {
 } from "@/components/ui/dialog";
 import ROUTES from "@/constants/routes";
 import {
-  DEMAND_STATUSES,
-  MANUAL_DEMAND_STATUSES,
   describeDemandBudget,
   describeDemandProperty,
   getDemandStatus,
@@ -38,18 +29,10 @@ import {
 } from "@/constants/demands";
 import { setDemandStatus, type ClientDemand } from "@/lib/actions/demand.action";
 import { cn } from "@/lib/utils";
+import { DemandStatusSelect } from "./DemandBadges";
 import { DemandFormDialog } from "./DemandFormDialog";
 import { OpenNegotiationDialog } from "@/components/negotiations/OpenNegotiationDialog";
 import type { NegotiationListingOption } from "@/lib/actions/negotiation.action";
-
-export function DemandStatusBadge({ status, className }: { status: string; className?: string }) {
-  const s = getDemandStatus(status);
-  return (
-    <Badge variant="outline" className={cn("font-medium", s.className, className)}>
-      {s.label}
-    </Badge>
-  );
-}
 
 /** The client's demands, each with its own state. */
 export function ClientDemandsSection({
@@ -173,22 +156,7 @@ function DemandCard({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {canEdit && !followsNegotiation && status.open ? (
-            <Select value={demand.status} onValueChange={(v) => change(v as DemandStatus)} disabled={busy}>
-              <SelectTrigger className={cn("h-9 w-[150px]", status.className)}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <SelectValue />}
-              </SelectTrigger>
-              <SelectContent>
-                {DEMAND_STATUSES.filter((s) => MANUAL_DEMAND_STATUSES.includes(s.value)).map((s) => (
-                  <SelectItem key={s.value} value={s.value}>
-                    {s.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <DemandStatusBadge status={demand.status} />
-          )}
+          <DemandStatusSelect demand={demand} canEdit={canEdit} />
           {followsNegotiation && demand.openNegotiationId && (
             <Button asChild size="sm" variant="outline" className="gap-1.5">
               <Link href={ROUTES.NEGOTIATION_DETAIL(demand.openNegotiationId)}>

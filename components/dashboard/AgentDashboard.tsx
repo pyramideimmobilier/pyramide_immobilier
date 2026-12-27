@@ -214,7 +214,7 @@ export function AgentDashboard({
           <Link href={ROUTES.LISTINGS_DASHBOARD}><Card className="h-full transition-colors hover:bg-muted/40">
             <CardContent className="flex items-center gap-4 p-5">
               <div className="rounded-lg bg-green-500/10 p-3 text-green-600"><Building2 className="h-5 w-5" /></div>
-              <div><p className="text-2xl font-semibold">{stats.myListings}</p><p className="text-sm text-muted-foreground">Biens disponibles</p></div>
+              <div><p className="text-2xl font-semibold">{stats.myListings}</p><p className="text-sm text-muted-foreground">Biens enregistrés</p></div>
             </CardContent>
           </Card></Link>
         </div>

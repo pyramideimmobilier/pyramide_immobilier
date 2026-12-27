@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { Archive, ArrowLeft } from "lucide-react";
 import { fetchPendingArchiveRequests } from "@/lib/actions/archiveRequest.action";
 import {
   PendingArchiveRequests,
@@ -22,6 +23,7 @@ import ClientsFilter from "@/components/ClientsFilter";
 import { PaginationControls } from "@/components/PaginationControls";
 import { PipelineBar } from "@/components/pipeline/PipelineBar";
 import { ClientFilters } from "@/types/client";
+import { pluralize } from "@/lib/pluralize";
 import ROUTES from "@/constants/routes";
 import { canWorkClientPipeline } from "@/constants/values";
 
@@ -81,7 +83,7 @@ async function ClientsContent({
   if (searchParams.leadSource && searchParams.leadSource !== "__all__") {
     filterParams.leadSource = searchParams.leadSource as ClientFilters["leadSource"];
   }
-  if (canUsePipeline && !isArchiveView && searchParams.stage) {
+  if ((canUsePipeline || isAdmin) && !isArchiveView && searchParams.stage) {
     filterParams.pipelineStage =
       searchParams.stage as ClientFilters["pipelineStage"];
   }
@@ -134,7 +136,7 @@ export default async function ClientPage({
   const currentUser = await getUserBySessionEmail();
   const isAdmin =
     currentUser.data?.role === "ADMIN" || currentUser.data?.role === "MANAGER" || currentUser.data?.role === "DEVELOPER";
-  const canUsePipeline = canWorkClientPipeline(currentUser.data?.role);
+  const showStates = isAdmin || canWorkClientPipeline(currentUser.data?.role);
   const isArchiveView = params?.view === "archives";
 
   const [agentsResult, countsResult, pendingNegotiationVerificationResult, archiveRequestsResult] =
@@ -142,50 +144,47 @@ export default async function ClientPage({
       isAdmin
         ? fetchAgents()
         : Promise.resolve({ success: true, data: [] }),
-      canUsePipeline && !isArchiveView
+      showStates && !isArchiveView
         ? fetchClientPipelineCounts()
         : Promise.resolve({ success: true, data: [] }),
-      canUsePipeline && !isArchiveView
+      showStates && !isArchiveView
         ? fetchPendingNegotiationVerificationCount()
         : Promise.resolve({ success: true, data: 0 }),
       isAdmin ? fetchPendingArchiveRequests("CLIENT") : undefined,
     ]);
   const archiveRequests = (archiveRequestsResult?.data?.requests ??
     []) as unknown as ArchiveRequestItem[];
+  const countOf = (stage: string) =>
+    countsResult.data?.find((item) => item.stage === stage)?.count ?? 0;
 
   return (
-    <section className="container py-6 space-y-6">
-      {isAdmin && (
-        <div className="flex gap-2 border-b">
-          <Link
-            href={ROUTES.CLIENTS_DASHBOARD}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              !isArchiveView
-                ? "border-blue-600 text-blue-600"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Clients actifs
-          </Link>
-          <Link
-            href={`${ROUTES.CLIENTS_DASHBOARD}?view=archives`}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              isArchiveView
-                ? "border-blue-600 text-blue-600"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Archives
-            <PendingCountBadge count={archiveRequests.length} />
-          </Link>
+    <section className="space-y-3 tracking-normal">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="text-xl font-semibold">{isArchiveView ? "Clients archivés" : "Tous les clients"}</h2>
+        <div className="flex items-center gap-3 text-sm">
+          {showStates && !isArchiveView && (
+            <p className="text-muted-foreground">
+              {countOf("TOTAL")} {pluralize(countOf("TOTAL"), "client")} · {countOf("DEMANDS")} {pluralize(countOf("DEMANDS"), "demande")}
+            </p>
+          )}
+          {isAdmin && (
+            <Link
+              href={isArchiveView ? ROUTES.CLIENTS_DASHBOARD : `${ROUTES.CLIENTS_DASHBOARD}?view=archives`}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-[13px] font-medium transition-colors hover:bg-muted"
+            >
+              {isArchiveView ? <ArrowLeft className="size-4" /> : <Archive className="size-4" />}
+              {isArchiveView ? "Clients actifs" : "Archives"}
+              {!isArchiveView && <PendingCountBadge count={archiveRequests.length} />}
+            </Link>
+          )}
         </div>
-      )}
+      </div>
 
       {isAdmin && isArchiveView && (
         <PendingArchiveRequests requests={archiveRequests} entityLabel="clients" />
       )}
 
-      {canUsePipeline && !isArchiveView && (
+      {showStates && !isArchiveView && (
         <PipelineBar
           counts={countsResult.data ?? []}
           pendingNegotiationVerificationCount={

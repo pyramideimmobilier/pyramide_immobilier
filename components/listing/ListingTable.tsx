@@ -601,8 +601,7 @@ export function ListingTable({
                 )}
                 <div className="mt-3 flex items-center gap-2 border-t pt-3">
                   <Button
-                    className="flex-1"
-                    size="sm"
+                    className="h-11 flex-1 rounded-md"
                     onClick={() =>
                       window.open(
                         ROUTES.LISTING_DETAIL_DASHBOARD(listing._id),
@@ -613,7 +612,7 @@ export function ListingTable({
                     Ouvrir le bien
                   </Button>
                   {renderPublicationControl(listing) && (
-                    <div onClick={(e) => e.stopPropagation()}>
+                    <div className="[&>*]:h-11" onClick={(e) => e.stopPropagation()}>
                       {renderPublicationControl(listing)}
                     </div>
                   )}
@@ -624,6 +623,7 @@ export function ListingTable({
                       listingId={listing._id}
                       agents={agents}
                       value={listing.agent?._id}
+                      className="w-full text-sm data-[size=default]:h-11"
                     />
                   ) : (
                     <p className="text-xs text-muted-foreground">

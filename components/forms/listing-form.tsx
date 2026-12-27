@@ -256,7 +256,7 @@ export default function ListingForm({
             ? "Annonce mise à jour avec succès"
             : "Annonce créée avec succès"
         );
-        router.push(
+        router.replace(
           isEditMode
             ? ROUTES.LISTINGS_DASHBOARD
             : `${ROUTES.LISTINGS_DASHBOARD}?view=neutre`

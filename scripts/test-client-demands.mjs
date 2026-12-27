@@ -60,8 +60,11 @@ test("a demand reads as one short line", () => {
   assert.equal(demands.describeDemandProperty({ type: "BUYER", rooms: 3, roomsMax: 4, wantedLayoutNotation: "T" }), "T3–T4");
   assert.equal(demands.describeDemandProperty({ type: "RENTER" }), "Bien non précisé");
   assert.match(demands.describeDemandBudget({ type: "BUYER", budgetMin: 12_000_000, budgetMax: 15_000_000 }), /^12.000.000 – 15.000.000 DZD$/);
-  assert.match(demands.describeDemandBudget({ type: "BUYER", budgetMax: 9_000_000, priceCurrency: "EUR" }), /^≤ 9.000.000 EUR$/);
-  assert.equal(demands.describeDemandBudget({ type: "BUYER" }), "Budget non précisé");
+  assert.match(demands.describeDemandBudget({ type: "BUYER", budgetMax: 9_000_000, priceCurrency: "EUR" }), /^Maximum 9.000.000 EUR$/);
+  assert.equal(demands.describeDemandBudget({ type: "BUYER" }), "Budget à préciser");
+  assert.equal(demands.describeDemandFloor({ floorMin: 1, floorMax: 4 }), "Étage 1 à 4");
+  assert.equal(demands.describeDemandFloor({ floorMin: 0 }), "Étage 0 min");
+  assert.equal(demands.describeDemandFloor({}), "");
 });
 
 test("a demand needs a type; criteria are optional and never negative", () => {

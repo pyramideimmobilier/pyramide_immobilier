@@ -184,7 +184,7 @@ export default function ResidenceForm({
       toast.success(
         isEditMode ? "Résidence mise à jour avec succès" : "Résidence créée avec succès"
       );
-      router.push(assistantDraft ? ROUTES.DASHBOARD : ROUTES.RESIDENCES_DASHBOARD);
+      router.replace(assistantDraft ? ROUTES.DASHBOARD : ROUTES.RESIDENCES_DASHBOARD);
     });
   };
 

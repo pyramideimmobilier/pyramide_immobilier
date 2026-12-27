@@ -116,7 +116,7 @@ export default function ClientCreateForm() {
     });
 
     form.reset();
-    router.push(ROUTES.CLIENTS_DASHBOARD);
+    router.replace(ROUTES.CLIENTS_DASHBOARD);
   };
 
   return (

@@ -51,7 +51,7 @@ function MetricCard({ label, value, detail, icon: Icon, href, tone = "neutral" }
 export function SectionCards({ stats }: SectionCardsProps) {
   return (
     <div className="grid auto-rows-fr gap-4 @[28rem]:grid-cols-2 @[56rem]:grid-cols-4">
-      <MetricCard label="Valeur des transactions" value={`${formatDinars(stats.totalRevenue)} DA`} detail={`${formatDinars(stats.monthlyRevenue)} DA réalisés ce mois`} icon={CircleDollarSign} href={ROUTES.SOLD_LISTINGS_DASHBOARD} tone="brand" />
+      <MetricCard label="Valeur des transactions" value={`${formatDinars(stats.totalRevenue)} DA`} detail={`${formatDinars(stats.monthlyRevenue)} DA réalisés ce mois`} icon={CircleDollarSign} href={ROUTES.DEAL_DONE_NEGOTIATIONS} tone="brand" />
       <MetricCard label="Commissions agence" value={`${formatDinars(stats.totalGainedAmount)} DA`} detail={`${formatDinars(stats.monthlyGainedAmount)} DA enregistrés ce mois`} icon={Wallet} href={ROUTES.DEAL_DONE_NEGOTIATIONS} tone="success" />
       <MetricCard label="Biens actifs" value={stats.activeListings.toLocaleString("fr-FR")} detail={`${stats.totalListings.toLocaleString("fr-FR")} biens dans le portefeuille`} icon={Building2} href={ROUTES.LISTINGS_DASHBOARD} />
       <MetricCard label="Suivis en retard" value={stats.overdueFollowUps.toLocaleString("fr-FR")} detail={`${stats.pendingFollowUps.toLocaleString("fr-FR")} suivis restent à traiter`} icon={Clock3} href={ROUTES.FOLLOWUPS} tone={stats.overdueFollowUps > 0 ? "warning" : "neutral"} />

@@ -78,7 +78,7 @@ export default function FollowUpsFilter({
     if (search) params.set("search", search);
 
     startTransition(() => {
-      router.push(`?${params.toString()}`, { scroll: false });
+      router.replace(`?${params.toString()}`, { scroll: false });
     });
   };
 
@@ -95,7 +95,7 @@ export default function FollowUpsFilter({
       if (value) params.set(key, value);
     }
     startTransition(() => {
-      router.push(`${window.location.pathname}${params.toString() ? `?${params}` : ""}`, { scroll: false });
+      router.replace(`${window.location.pathname}${params.toString() ? `?${params}` : ""}`, { scroll: false });
     });
   };
 

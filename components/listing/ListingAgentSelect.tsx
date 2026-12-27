@@ -16,6 +16,7 @@ type Props = {
   listingId: string;
   agents: User[];
   value?: string;
+  className?: string;
 };
 
 const isAlaaRadi = (user: User) =>
@@ -55,7 +56,7 @@ const ASSIGNEE_GROUPS = [
   },
 ];
 
-export default function ListingAgentSelect({ listingId, agents, value }: Props) {
+export default function ListingAgentSelect({ listingId, agents, value, className }: Props) {
   const [currentValue, setCurrentValue] = useState(value);
   const [isPending, setIsPending] = useState(false);
 
@@ -102,7 +103,8 @@ export default function ListingAgentSelect({ listingId, agents, value }: Props) 
       <SelectTrigger
         className={cn(
           "h-8 w-[190px] justify-between rounded-md px-2.5 text-xs font-medium hover:bg-muted/70",
-          selectedRole?.triggerClassName
+          selectedRole?.triggerClassName,
+          className
         )}
       >
         <span className="flex min-w-0 items-center gap-1.5">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Circle, Loader2 } from "lucide-react";
+import { Archive, Ban, Check, Loader2, UserPlus, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -26,6 +26,13 @@ import { cn } from "@/lib/utils";
 import { updateClientQualification } from "@/lib/actions/client.action";
 import { CLIENT_STATES, toClientState, type ClientState } from "@/constants/demands";
 
+const STATE_ICONS: Record<ClientState, LucideIcon> = {
+  NEW: UserPlus,
+  QUALIFIED: Check,
+  NOT_RELEVANT: Ban,
+  ARCHIVED: Archive,
+};
+
 /**
  * The client's own state: Nouveau, Qualifié, Non pertinent (administrator),
  * Archivé (an archive request, or a direct archive for the administrator).
@@ -48,6 +55,7 @@ export default function ClientStateSelect({
   const [archiveReason, setArchiveReason] = useState("");
   const current = toClientState(qualificationStatus);
   const currentOption = CLIENT_STATES.find((s) => s.value === current)!;
+  const StateIcon = STATE_ICONS[current];
   const archiveReasonId = `archiveReason-${clientId}`;
   const options = CLIENT_STATES.filter((s) => canUseRestrictedStatuses || s.value !== "NOT_RELEVANT" || current === "NOT_RELEVANT");
 
@@ -104,10 +112,14 @@ export default function ClientStateSelect({
     <>
       <Select value={current} onValueChange={(v) => handleChange(v as ClientState)} disabled={loading}>
         <SelectTrigger
-          className={cn("h-8 w-[140px] justify-between rounded-md px-2.5 text-xs font-medium", currentOption.className)}
+          aria-label="État du client"
+          className={cn(
+            "w-[150px] justify-between rounded-full px-3 text-xs font-semibold shadow-none data-[size=default]:h-8 [&_svg]:!text-current",
+            currentOption.className
+          )}
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Circle className="size-3" aria-hidden="true" />}
+            {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <StateIcon className="size-3.5" aria-hidden="true" />}
             <span className="truncate">{currentOption.label}</span>
           </span>
         </SelectTrigger>

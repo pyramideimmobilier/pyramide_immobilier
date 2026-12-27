@@ -25,6 +25,18 @@ export type PipelineStage =
   | "CLOSED"
   | "ARCHIVED";
 
+export interface IClientIdentityDocument {
+  publicId: string;
+  url: string;
+  secureUrl?: string;
+  originalFilename?: string;
+  format?: string;
+  resourceType?: string;
+  bytes?: number;
+  uploadedBy?: Schema.Types.ObjectId;
+  uploadedAt?: Date;
+}
+
 export interface IClient {
   referenceCode: string;
   profileKind: "INDIVIDUAL" | "BROKER";
@@ -38,6 +50,8 @@ export interface IClient {
   email?: string;
   address?: string;
   documentIdentity?: import("@/lib/documents/form-values").DocumentIdentity;
+  /** Scans or photos of the client's pièce d'identité (CNI, passeport, permis). */
+  identityDocuments?: IClientIdentityDocument[];
 
   budgetMin?: number;
   budgetMax?: number;
@@ -117,6 +131,19 @@ const clientSchema = new Schema<IClient>(
       fullName: String, birthDate: String, birthPlace: String, birthAbroad: Boolean,
       commune: String, wilaya: String, idNumber: String, idDate: String, idPlace: String, quality: String,
     },
+    identityDocuments: [
+      {
+        publicId: { type: String, required: true },
+        url: { type: String, required: true },
+        secureUrl: String,
+        originalFilename: String,
+        format: String,
+        resourceType: String,
+        bytes: Number,
+        uploadedBy: { type: Schema.Types.ObjectId, ref: "User" },
+        uploadedAt: { type: Date, default: Date.now },
+      },
+    ],
 
     budgetMin: Number,
     budgetMax: Number,

@@ -17,11 +17,11 @@ interface DashboardStatsProps {
 
 export function DashboardStatsCards({ stats }: DashboardStatsProps) {
   const metrics = [
-    { label: "Nouveaux clients", value: stats.newClients, helper: "ce mois", icon: Users, href: `${ROUTES.CLIENTS_DASHBOARD}?stage=NEW` },
+    { label: "Nouveaux clients", value: stats.newClients, helper: "à qualifier", icon: Users, href: `${ROUTES.CLIENTS_DASHBOARD}?stage=NEW` },
     { label: "Clients qualifiés", value: stats.qualifiedClients, helper: `sur ${stats.totalClients} clients`, icon: UserRoundCheck, href: `${ROUTES.CLIENTS_DASHBOARD}?stage=QUALIFIED` },
-    { label: "Suivis aujourd’hui", value: stats.todayFollowUps, helper: `${stats.pendingFollowUps} en attente`, icon: CalendarCheck2, href: ROUTES.FOLLOWUPS },
+    { label: "Suivis aujourd’hui", value: stats.todayFollowUps, helper: `${stats.pendingFollowUps} à traiter au total`, icon: CalendarCheck2, href: ROUTES.FOLLOWUPS },
     { label: "Suivis complétés", value: stats.completedFollowUpsThisMonth, helper: "ce mois", icon: CircleCheck, href: `${ROUTES.FOLLOWUPS}?view=history` },
-    { label: "Biens vendus", value: stats.soldListings, helper: `sur ${stats.totalListings} biens`, icon: Building2, href: ROUTES.SOLD_LISTINGS_DASHBOARD },
+    { label: "Affaires conclues", value: stats.soldListings, helper: "ventes et locations", icon: Building2, href: ROUTES.DEAL_DONE_NEGOTIATIONS },
     { label: "Biens disponibles", value: stats.activeListings, helper: "actuellement actifs", icon: Building2, href: ROUTES.LISTINGS_DASHBOARD },
   ];
 

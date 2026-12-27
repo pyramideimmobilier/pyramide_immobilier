@@ -30,6 +30,8 @@ export default function PhoneActionLink({
   label = phone,
   showIcon = true,
   asButton = false,
+  variant = "outline",
+  iconOnly = false,
   followUp,
 }: {
   phone: string;
@@ -38,6 +40,9 @@ export default function PhoneActionLink({
   showIcon?: boolean;
   /** Show a compact "Appeler" button instead of the number. */
   asButton?: boolean;
+  /** With asButton: the button's look, and whether it shows only the phone icon. */
+  variant?: "default" | "outline";
+  iconOnly?: boolean;
   /** When set, a panel asks how the call went once the user comes back, and adds it to the suivi. */
   followUp?: { clientId: string; listingId?: string; name?: string };
 }) {
@@ -85,9 +90,15 @@ export default function PhoneActionLink({
     <Dialog>
       <DialogTrigger asChild>
         {asButton ? (
-          <Button type="button" variant="outline" size="sm" className={cn("gap-2", className)}>
+          <Button
+            type="button"
+            variant={variant}
+            size={iconOnly ? "icon" : "sm"}
+            className={cn("gap-2", className)}
+            aria-label={iconOnly ? "Appeler" : undefined}
+          >
             <Phone className="h-4 w-4" />
-            Appeler
+            {!iconOnly && "Appeler"}
           </Button>
         ) : (
         <button

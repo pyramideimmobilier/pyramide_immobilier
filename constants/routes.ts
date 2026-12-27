@@ -49,7 +49,6 @@ const ROUTES = {
   DOCUMENTS: "/dashboard/documents",
   // Visits
   VISITS: "/dashboard/visits",
-  VISIT_DETAIL: (id: string) => `/dashboard/visits/${id}`,
   // Negotiations
   NEGOTIATIONS: "/dashboard/negotiations",
   DEAL_DONE_NEGOTIATIONS: "/dashboard/negotiations?status=DEAL_DONE",

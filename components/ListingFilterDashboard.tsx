@@ -214,7 +214,7 @@ export default function ListingFilterDashboard({
     if (isPremium) params.set("isPremium", "true");
     if (validatedOnly) params.set("validated", "true");
 
-    router.push(`?${params.toString()}`, { scroll: false });
+    router.replace(`?${params.toString()}`, { scroll: false });
   };
 
   /* ---------------- Clear ---------------- */
@@ -239,7 +239,7 @@ export default function ListingFilterDashboard({
     if (view) params.set("view", view);
 
     const query = params.toString();
-    router.push(`${window.location.pathname}${query ? `?${query}` : ""}`, {
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, {
       scroll: false,
     });
   };

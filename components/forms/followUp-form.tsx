@@ -94,7 +94,7 @@ export function FollowUpForm({
         toast.success(
           status === "PENDING" ? "Suivi planifié" : "Suivi ajouté comme terminé"
         );
-        router.push(ROUTES.FOLLOWUPS);
+        router.replace(ROUTES.FOLLOWUPS);
       } catch (error) {
         form.setError("root", {
           type: "server",
