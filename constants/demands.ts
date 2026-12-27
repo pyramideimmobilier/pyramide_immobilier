@@ -36,6 +36,15 @@ export const OPEN_DEMAND_STATUSES = DEMAND_STATUSES.filter((s) => s.open).map((s
 /** The states an agent sets by hand; negotiation states follow the negotiation. */
 export const MANUAL_DEMAND_STATUSES: DemandStatus[] = ["COLD", "LUKEWARM", "HOT"];
 
+/** The negotiations still running, among all negotiation statuses. */
+export const OPEN_NEGOTIATION_STATUSES = [
+  "PENDING_VERIFICATION",
+  "ACTIVE",
+  "CLOSING",
+  "CLOSING_DEPOSIT",
+  "CLOSING_FINALISATION",
+];
+
 export const getDemandStatus = (value?: string) =>
   DEMAND_STATUSES.find((s) => s.value === value) ?? DEMAND_STATUSES[0];
 
@@ -46,6 +55,10 @@ export const DEMAND_TYPES: { value: DemandType; label: string }[] = [
 ];
 export const getDemandTypeLabel = (value?: string) =>
   DEMAND_TYPES.find((t) => t.value === value)?.label ?? "Demande";
+
+/** Same, short enough for a chip in a list. */
+export const getDemandTypeShortLabel = (value?: string) =>
+  value === "INVESTOR" ? "Invest." : getDemandTypeLabel(value);
 
 export const isDemandType = (value?: string): value is DemandType =>
   value === "BUYER" || value === "RENTER" || value === "INVESTOR";
@@ -97,7 +110,17 @@ export function describeDemandBudget(d: DemandSummaryFields): string {
   const fmt = (n: number) => n.toLocaleString("fr-FR");
   const currency = d.priceCurrency ?? "DZD";
   if (d.budgetMin && d.budgetMax) return `${fmt(d.budgetMin)} – ${fmt(d.budgetMax)} ${currency}`;
-  if (d.budgetMax) return `≤ ${fmt(d.budgetMax)} ${currency}`;
-  if (d.budgetMin) return `≥ ${fmt(d.budgetMin)} ${currency}`;
-  return "Budget non précisé";
+  if (d.budgetMax) return `Maximum ${fmt(d.budgetMax)} ${currency}`;
+  if (d.budgetMin) return `Minimum ${fmt(d.budgetMin)} ${currency}`;
+  return "Budget à préciser";
+}
+
+/** "Étage 1 à 4", or nothing when the floor does not matter. */
+export function describeDemandFloor(d: { floorMin?: number; floorMax?: number }): string {
+  if (d.floorMin !== undefined && d.floorMax !== undefined) {
+    return d.floorMin === d.floorMax ? `Étage ${d.floorMin}` : `Étage ${d.floorMin} à ${d.floorMax}`;
+  }
+  if (d.floorMin !== undefined) return `Étage ${d.floorMin} min`;
+  if (d.floorMax !== undefined) return `Étage ${d.floorMax} max`;
+  return "";
 }

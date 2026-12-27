@@ -1,24 +1,44 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Loader2, Search, SlidersHorizontal, X } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search, X } from "lucide-react";
-import { LEAD_SOURCES } from "@/constants/values";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CLIENT_STATES } from "@/constants/demands";
+import { LEAD_SOURCES } from "@/constants/values";
+import { cn } from "@/lib/utils";
 
 type ClientsFilterProps = {
   agents?: User[];
   canFilterByAgent?: boolean;
 };
+
+const DEMAND_TABS = [
+  { value: "", label: "Tous" },
+  { value: "BUYER", label: "Achat" },
+  { value: "RENTER", label: "Location" },
+  { value: "INVESTOR", label: "Invest." },
+];
+/** The other profiles share the same filter as the kind of demand. */
+const PROFILES = [
+  { value: "SELLER", label: "Propriétaires" },
+  { value: "INTERMEDIARY", label: "Courtiers immobiliers" },
+];
+const PROPERTY_TYPES = [
+  "Appartement",
+  "Maison",
+  "Villa",
+  "Studio",
+  "Terrain",
+  "Commercial",
+  "Penthouse",
+  "Local Commercial",
+];
+const MORE_FILTERS = ["agentId", "propertyType", "leadSource", "qualification"];
 
 export default function ClientsFilter({
   agents = [],
@@ -27,165 +47,140 @@ export default function ClientsFilter({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
-
-  const [agentId, setAgentId] = useState(searchParams.get("agentId") ?? "");
-  const [qualification, setQualification] = useState(
-    searchParams.get("qualification") ?? ""
-  );
-  const [type, setType] = useState(searchParams.get("type") ?? "");
-  const [propertyType, setPropertyType] = useState(
-    searchParams.get("propertyType") ?? ""
-  );
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
-  const [leadSource, setLeadSource] = useState(searchParams.get("leadSource") ?? "");
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const hasActiveFilters =
-    !!agentId || !!qualification || !!type || !!propertyType || !!leadSource || !!search;
+  useEffect(() => () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+  }, []);
 
-  const handleApplyFilters = () => {
-    const params = new URLSearchParams();
-    const view = searchParams.get("view");
-
-    if (view) params.set("view", view);
-
-    if (agentId) params.set("agentId", agentId);
-    if (qualification) params.set("qualification", qualification);
-    if (type) params.set("type", type);
-    if (propertyType) params.set("propertyType", propertyType);
-    if (search) params.set("search", search);
-    if (leadSource) params.set("leadSource", leadSource);
-
-    startTransition(() => {
-      router.replace(`?${params.toString()}`, { scroll: false });
-    });
+  const value = (key: string) => {
+    const current = searchParams.get(key) ?? "";
+    return current === "__all__" ? "" : current;
   };
+  const type = value("type");
+  const isProfile = PROFILES.some((profile) => profile.value === type);
+  const moreCount = MORE_FILTERS.filter((key) => value(key)).length + (isProfile ? 1 : 0);
 
-  const handleClearFilters = () => {
-    setAgentId("");
-    setQualification("");
-    setType("");
-    setPropertyType("");
-    setSearch("");
-    setLeadSource("");
-
+  /** Each choice applies at once, on top of the filters already in the address. */
+  const apply = (changes: Record<string, string>) => {
+    const params = new URLSearchParams(window.location.search);
+    for (const [key, next] of Object.entries(changes)) {
+      if (next) params.set(key, next);
+      else params.delete(key);
+    }
+    // Both filter on the client's state: the last one chosen counts.
+    if (changes.qualification) params.delete("stage");
+    params.delete("page");
+    params.delete("fiche");
     startTransition(() => {
-      const params = new URLSearchParams();
-      const view = searchParams.get("view");
-
-      if (view) params.set("view", view);
-
       const query = params.toString();
-      router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, {
-        scroll: false,
-      });
+      router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false });
     });
   };
+
+  const applySearch = (text: string, delay: number) => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => apply({ search: text.trim() }), delay);
+  };
+
+  const filter = (key: string, label: string, all: string, options: { value: string; label: string }[], current = value(key)) => (
+    <div className="space-y-1.5">
+      <label htmlFor={`filter-${key}-${label}`} className="text-xs font-medium">{label}</label>
+      <NativeSelect id={`filter-${key}-${label}`} value={current} onChange={(e) => apply({ [key]: e.target.value })}>
+        <option value="">{all}</option>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </NativeSelect>
+    </div>
+  );
 
   return (
-    <div className="bg-background border rounded-lg p-4 space-y-4">
-      <div className="flex flex-wrap gap-3">
-        {/* Search input */}
-        <div className="flex-1 min-w-[200px]">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Rechercher par nom, téléphone..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleApplyFilters()}
-              className="pl-9"
-            />
-          </div>
+    <div className="flex flex-col gap-2 tracking-normal lg:flex-row lg:items-center">
+      <div className="relative min-w-0 flex-1">
+        {isPending ? (
+          <Loader2 className="absolute top-1/2 left-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+        ) : (
+          <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        )}
+        <Input
+          type="search"
+          aria-label="Rechercher un client"
+          placeholder="Rechercher par référence, nom, téléphone…"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            applySearch(e.target.value, 400);
+          }}
+          onKeyDown={(e) => e.key === "Enter" && applySearch(search, 0)}
+          className="h-10 rounded-lg bg-background pl-9 shadow-none"
+        />
+      </div>
+
+      <div className="flex flex-col gap-2 min-[480px]:flex-row">
+        <div className="grid h-10 shrink-0 grid-cols-4 gap-0.5 rounded-lg bg-[#f1ebe6] p-0.5 min-[480px]:flex-1 lg:flex lg:flex-none dark:bg-muted" role="group" aria-label="Type de demande">
+          {DEMAND_TABS.map((tab) => {
+            const isActive = type === tab.value;
+            return (
+              <button
+                key={tab.label}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => apply({ type: tab.value })}
+                className={cn(
+                  "rounded-md px-2 text-[13px] font-semibold transition-colors lg:px-3",
+                  isActive ? "bg-background shadow-xs" : "hover:bg-background/60"
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Agent filter (admin/manager only) */}
-        {canFilterByAgent && agents.length > 0 && (
-          <Select value={agentId} onValueChange={setAgentId}>
-            <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="Tous les agents" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">Tous les agents</SelectItem>
-              <SelectItem value="unassigned">Non attribués</SelectItem>
-              {agents.map((agent) => (
-                <SelectItem key={agent._id} value={agent._id}>
-                  {agent.firstname} {agent.lastname}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-
-        {/* Type filter */}
-        <Select value={type} onValueChange={setType}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="Type de client" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Tous les types</SelectItem>
-            <SelectItem value="BUYER">Acheteur</SelectItem>
-            <SelectItem value="RENTER">Locataire</SelectItem>
-            <SelectItem value="INVESTOR">Investisseur</SelectItem>
-            <SelectItem value="SELLER">Propriétaire</SelectItem>
-            <SelectItem value="INTERMEDIARY">Courtier immobilier</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {/* Property type filter */}
-        <Select value={propertyType} onValueChange={setPropertyType}>
-          <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Type de bien" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Tous les biens</SelectItem>
-            <SelectItem value="Appartement">Appartement</SelectItem>
-            <SelectItem value="Maison">Maison</SelectItem>
-            <SelectItem value="Villa">Villa</SelectItem>
-            <SelectItem value="Studio">Studio</SelectItem>
-            <SelectItem value="Terrain">Terrain</SelectItem>
-            <SelectItem value="Commercial">Commercial</SelectItem>
-            <SelectItem value="Penthouse">Penthouse</SelectItem>
-            <SelectItem value="Local Commercial">Local Commercial</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {/* Qualification filter */}
-        <Select value={leadSource} onValueChange={setLeadSource}>
-          <SelectTrigger className="w-[170px]"><SelectValue placeholder="Source du lead" /></SelectTrigger>
-          <SelectContent><SelectItem value="__all__">Toutes les sources</SelectItem>{LEAD_SOURCES.map((source) => <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>)}</SelectContent>
-        </Select>
-
-        {/* Qualification filter */}
-        <Select value={qualification} onValueChange={setQualification}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="État du client" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Tous les états</SelectItem>
-            {CLIENT_STATES.filter((q) => q.value !== "ARCHIVED").map((q) => (
-              <SelectItem key={q.value} value={q.value}>
-                {q.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {/* Apply button */}
-        <Button onClick={handleApplyFilters} disabled={isPending}>
-          Filtrer
-        </Button>
-
-        {/* Clear filters */}
-        {hasActiveFilters && (
-          <Button
-            variant="outline"
-            onClick={handleClearFilters}
-            disabled={isPending}
-          >
-            <X className="h-4 w-4 mr-2" />
-            Réinitialiser
-          </Button>
-        )}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" className="h-10 rounded-lg font-semibold shadow-none">
+              <SlidersHorizontal />
+              Plus de filtres
+              {moreCount > 0 && (
+                <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-[11px] text-primary-foreground">
+                  {moreCount}
+                </span>
+              )}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-72 space-y-3 tracking-normal">
+            {canFilterByAgent && agents.length > 0 &&
+              filter("agentId", "Agent", "Tous les agents", [
+                { value: "unassigned", label: "Non attribués" },
+                ...agents.map((agent) => ({ value: agent._id, label: `${agent.firstname} ${agent.lastname}` })),
+              ])}
+            {filter("propertyType", "Type de bien", "Tous les biens", PROPERTY_TYPES.map((t) => ({ value: t, label: t })))}
+            {filter("leadSource", "Source", "Toutes les sources", LEAD_SOURCES.map((s) => ({ value: s.value, label: s.label })))}
+            {filter(
+              "qualification",
+              "État du client",
+              "Tous les états",
+              CLIENT_STATES.filter((s) => s.value !== "ARCHIVED").map((s) => ({ value: s.value, label: s.label }))
+            )}
+            {filter("type", "Profil", "Tous les profils", PROFILES, isProfile ? type : "")}
+            {moreCount > 0 && (
+              <Button
+                variant="outline"
+                className="h-10 w-full rounded-md"
+                onClick={() =>
+                  apply({
+                    ...Object.fromEntries(MORE_FILTERS.map((key) => [key, ""])),
+                    ...(isProfile ? { type: "" } : {}),
+                  })
+                }
+              >
+                <X />
+                Réinitialiser
+              </Button>
+            )}
+          </PopoverContent>
+        </Popover>
       </div>
     </div>
   );

@@ -24,6 +24,8 @@ export function PaginationControls({
   const goToPage = (page: number) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set(pageParam, String(page));
+    // The client open beside the list is not on the next page.
+    params.delete("fiche");
     router.push(`${pathname}?${params.toString()}`);
   };
 

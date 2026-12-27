@@ -296,7 +296,13 @@ interface ClientDemandSummary {
   rooms?: number;
   roomsMax?: number;
   wantedArea?: number;
+  wantedAreaMin?: number;
   furnished?: boolean;
+  floorMin?: number;
+  floorMax?: number;
+  notes?: string;
+  /** An open negotiation on this demand, if any. */
+  openNegotiationId?: string;
 }
 
 interface FollowUp {

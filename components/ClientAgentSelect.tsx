@@ -18,9 +18,10 @@ type Props = {
   clientId: string;
   agents: User[];
   value?: string | null;
+  className?: string;
 };
 
-export default function ClientAgentSelect({ clientId, agents, value }: Props) {
+export default function ClientAgentSelect({ clientId, agents, value, className }: Props) {
   const [currentValue, setCurrentValue] = useState(value || UNASSIGNED_VALUE);
 
   useEffect(() => {
@@ -50,21 +51,18 @@ export default function ClientAgentSelect({ clientId, agents, value }: Props) {
     : null;
 
   return (
-    <div className="mx-auto flex w-[170px] items-center justify-center">
+    <div className={cn("w-[170px] min-w-0", className)}>
       <Select value={currentValue} onValueChange={handleChange}>
         <SelectTrigger
+          aria-label="Agent"
           className={cn(
-            "h-8 w-full justify-between rounded-md px-2.5 text-xs font-medium",
-            selectedAgent
-              ? "border-green-200 bg-green-50 text-green-700 hover:bg-green-100"
-              : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+            "w-full justify-between rounded-md bg-background px-2.5 text-xs font-medium shadow-none",
+            !selectedAgent && "border-orange-200 text-orange-700 dark:border-orange-900 dark:text-orange-300"
           )}
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            <UserRound className="size-3.5" aria-hidden="true" />
-            <span className="truncate">
-              {selectedAgentName || "Non assigné"}
-            </span>
+            <UserRound className="size-3.5 !text-current" aria-hidden="true" />
+            <span className="truncate">{selectedAgentName || "Non attribué"}</span>
           </span>
         </SelectTrigger>
         <SelectContent className="min-w-[180px]">
@@ -72,11 +70,11 @@ export default function ClientAgentSelect({ clientId, agents, value }: Props) {
             value={UNASSIGNED_VALUE}
             className={cn(
               currentValue === UNASSIGNED_VALUE &&
-                "bg-red-50 text-red-700 focus:bg-red-100 focus:text-red-800"
+                "bg-muted font-medium"
             )}
           >
             <UserRound className="size-4" aria-hidden="true" />
-            Non assigné
+            Non attribué
           </SelectItem>
           {agents.map((agent) => (
             <SelectItem
@@ -84,7 +82,7 @@ export default function ClientAgentSelect({ clientId, agents, value }: Props) {
               value={agent._id}
               className={cn(
                 agent._id === currentValue &&
-                  "bg-green-50 text-green-700 focus:bg-green-100 focus:text-green-800"
+                  "bg-muted font-medium"
               )}
             >
               <UserRound className="size-4" aria-hidden="true" />

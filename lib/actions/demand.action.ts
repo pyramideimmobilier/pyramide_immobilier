@@ -8,7 +8,7 @@ import type { IClient } from "@/models/client.model";
 import type { IDemand } from "@/models/demand.model";
 import ROUTES from "@/constants/routes";
 import { isElevatedRole } from "@/constants/values";
-import { MANUAL_DEMAND_STATUSES, type DemandStatus } from "@/constants/demands";
+import { MANUAL_DEMAND_STATUSES, OPEN_NEGOTIATION_STATUSES, type DemandStatus } from "@/constants/demands";
 import dbConnect from "../mongoose";
 import handleError from "../handlers/error";
 import { getUserBySessionEmail } from "../getUserBySessionEmail";
@@ -88,7 +88,7 @@ export async function fetchClientDemands(clientId: string): Promise<ActionRespon
       Negotiation.find({
         client: clientId,
         demand: { $exists: true },
-        status: { $in: ["PENDING_VERIFICATION", "ACTIVE", "CLOSING", "CLOSING_DEPOSIT", "CLOSING_FINALISATION"] },
+        status: { $in: OPEN_NEGOTIATION_STATUSES },
       })
         .select("demand")
         .lean<{ _id: Types.ObjectId; demand: Types.ObjectId }[]>(),

@@ -1,39 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Clock3, Handshake, ListPlus, Loader2, MapPin, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ChevronRight, Clock3, ListPlus } from "lucide-react";
 import { toast } from "sonner";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+
+import PhoneActionLink from "@/components/PhoneActionLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "./ui/card";
-import ClientAgentSelect from "./ClientAgentSelect";
-import ClientStateSelect from "./clients/ClientStateSelect";
-import { DemandStatusBadge } from "./clients/ClientDemandsSection";
-import { OpenNegotiationDialog } from "./negotiations/OpenNegotiationDialog";
-import {
-  describeDemandBudget,
-  describeDemandProperty,
-  getClientState,
-  getDemandStatus,
-  getDemandTypeLabel,
-} from "@/constants/demands";
-import ClientNotesDialog from "./clients/ClientNotesDialog";
+import { getDemandStatus, toClientState } from "@/constants/demands";
 import ROUTES from "@/constants/routes";
-import type { NegotiationListingOption } from "@/lib/actions/negotiation.action";
 import { cancelClientArchiveRequest } from "@/lib/actions/archiveRequest.action";
-import { formatDate } from "@/lib/utils";
-import PhoneActionLink from "@/components/PhoneActionLink";
-import { getLeadSourceLabel } from "@/constants/values";
+import type { NegotiationListingOption } from "@/lib/actions/negotiation.action";
+import { cn } from "@/lib/utils";
+import ClientAgentSelect from "./ClientAgentSelect";
+import { ClientPanel } from "./clients/ClientPanel";
+import {
+  DemandBudget,
+  DemandDetails,
+  DemandPlace,
+  DemandProperty,
+  DemandStatusBadge,
+  DemandStatusSelect,
+  DemandTypeChip,
+} from "./clients/DemandBadges";
+import { clientName, formatDay } from "./clients/client-display";
+import { OpenNegotiationDialog } from "./negotiations/OpenNegotiationDialog";
+
+/** The open client, kept in the address: "back" closes the panel and a refresh keeps it. */
+const PANEL_PARAM = "fiche";
 
 type ClientsTableProps = {
   clients: Client[];
@@ -42,28 +38,19 @@ type ClientsTableProps = {
   negotiationListings?: NegotiationListingOption[];
 };
 
-const TYPE_LABELS: Record<string, string> = {
-  BUYER: "Acheteur",
-  SELLER: "Vendeur",
-  RENTER: "Loueur",
-  INVESTOR: "Investisseur",
-  INTERMEDIARY: "Courtier immobilier",
-};
+const openDemands = (client: Client) =>
+  (client.demands ?? []).filter((demand) => getDemandStatus(demand.status).open);
 
-const TYPE_COLORS: Record<string, "default" | "secondary" | "outline"> = {
-  BUYER: "default",
-  SELLER: "secondary",
-  RENTER: "outline",
-  INVESTOR: "secondary",
-  INTERMEDIARY: "outline",
-};
+const agentIdOf = (client: Client) =>
+  (client.assignedAgent as unknown as { _id?: string } | undefined)?._id;
 
-const getClientTypeLabel = (client: Client) =>
-  client.profileKind === "BROKER" ? "Courtier immobilier" : TYPE_LABELS[client.type];
+/** Controls inside a clickable client must not open its panel. */
+const ownClick = { onClick: (event: React.MouseEvent) => event.stopPropagation() };
 
-const getClientTypeColor = (client: Client) =>
-  client.profileKind === "BROKER" ? "outline" as const : TYPE_COLORS[client.type];
-
+/**
+ * The clients and what each one looks for. A click opens the client beside
+ * the list on a computer, and over it on a phone.
+ */
 export default function ClientsTable({
   clients,
   agents = [],
@@ -71,308 +58,316 @@ export default function ClientsTable({
   negotiationListings = [],
 }: ClientsTableProps) {
   const router = useRouter();
-  const [cancelingClientId, setCancelingClientId] = useState<string | null>(
-    null
-  );
-  const canAssignAgent =
-    userRole === "ADMIN" || userRole === "MANAGER" || userRole === "DEVELOPER";
+  const searchParams = useSearchParams();
+  const selectedId = searchParams.get(PANEL_PARAM);
+  const selected = clients.find((client) => client._id === selectedId);
+  const openedHere = useRef(false);
+  const [cancelingArchive, setCancelingArchive] = useState(false);
+  const [negotiationFor, setNegotiationFor] = useState<{ clientId: string; demandId: string } | null>(null);
 
-  const canQualifyClient =
-    userRole === "ADMIN" ||
-    userRole === "MANAGER" ||
-    userRole === "DEVELOPER" ||
-    userRole === "AGENT";
+  const canAssignAgent = userRole === "ADMIN" || userRole === "MANAGER" || userRole === "DEVELOPER";
+  const canEdit = canAssignAgent || userRole === "AGENT";
 
-  const activeClients = clients.filter(
-    (client) => !client.hasPendingArchiveRequest
-  );
-  const pendingArchiveClients = clients.filter(
-    (client) => client.hasPendingArchiveRequest
-  );
-  const columnCount = canAssignAgent ? 8 : 7;
-  const [negotiationFor, setNegotiationFor] = useState<{ clientId: string; demandId?: string } | null>(null);
+  // On a phone the panel covers the page: the list behind must not scroll.
+  const isOpen = Boolean(selected);
+  useEffect(() => {
+    if (!isOpen) return;
+    document.body.classList.add("max-lg:overflow-hidden");
+    return () => document.body.classList.remove("max-lg:overflow-hidden");
+  }, [isOpen]);
 
-  /** The client's most advanced open demand, and how many others it has. */
-  const mainDemand = (client: Client) => {
-    const open = (client.demands ?? []).filter((d) => getDemandStatus(d.status).open);
-    return { main: open[0], others: open.length - 1 };
+  const address = (id: string | null) => {
+    const params = new URLSearchParams(window.location.search);
+    if (id) params.set(PANEL_PARAM, id);
+    else params.delete(PANEL_PARAM);
+    const query = params.toString();
+    return `${window.location.pathname}${query ? `?${query}` : ""}`;
   };
-
-  const renderDemand = (client: Client) => {
-    const { main, others } = mainDemand(client);
-    if (!main) {
-      return <span className="text-xs text-muted-foreground">Aucune demande en cours</span>;
-    }
-    return (
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <DemandStatusBadge status={main.status} className="text-[10px]" />
-          <span className="text-sm font-medium">
-            {getDemandTypeLabel(main.type)} · {describeDemandProperty(main)}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-          {(main.city || main.preferredLocation) && (
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="h-3 w-3" />
-              {[main.city, main.preferredLocation].filter(Boolean).join(" · ")}
-            </span>
-          )}
-          <span>{describeDemandBudget(main)}</span>
-          {others > 0 && (
-            <span className="font-medium text-foreground">
-              +{others} autre{others > 1 ? "s" : ""} demande{others > 1 ? "s" : ""}
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const canNegotiate = (client: Client) => {
-    const { main } = mainDemand(client);
-    return canQualifyClient && !client.hasPendingArchiveRequest && main && main.status !== "IN_NEGOTIATION" && main.status !== "CLOSING";
-  };
-
-  const renderState = (client: Client) =>
-    canQualifyClient ? (
-      <ClientStateSelect
-        clientId={client._id}
-        qualificationStatus={client.qualificationStatus}
-        canUseRestrictedStatuses={userRole === "ADMIN" || userRole === "DEVELOPER"}
-        canArchiveDirectly={userRole === "ADMIN"}
-      />
-    ) : (
-      <Badge variant="outline" className={getClientState(client.qualificationStatus).className}>
-        {getClientState(client.qualificationStatus).label}
-      </Badge>
-    );
-
-  const handleCancelArchiveRequest = async (clientId: string) => {
-    setCancelingClientId(clientId);
-    const result = await cancelClientArchiveRequest(clientId);
-    setCancelingClientId(null);
-
-    if (!result.success) {
-      toast.error("Impossible d'annuler la demande", {
-        description: result.error?.message,
-      });
+  const open = (client: Client) => {
+    if (selected) {
+      window.history.replaceState(null, "", address(client._id));
       return;
     }
+    openedHere.current = true;
+    window.history.pushState(null, "", address(client._id));
+  };
+  const close = () => {
+    if (openedHere.current) {
+      openedHere.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(null, "", address(null));
+    }
+  };
 
+  const handleCancelArchiveRequest = async (clientId: string) => {
+    setCancelingArchive(true);
+    const result = await cancelClientArchiveRequest(clientId);
+    setCancelingArchive(false);
+    if (!result.success) {
+      toast.error("Impossible d'annuler la demande", { description: result.error?.message });
+      return;
+    }
     toast.success("Demande d'archivage annulée");
     router.refresh();
   };
 
-  const renderClientRow = (client: Client) => (
-    <TableRow
-      key={client._id}
-      className={
-        client.hasPendingArchiveRequest
-          ? "cursor-pointer bg-amber-50/70 hover:bg-amber-100/70 dark:bg-amber-950/20 dark:hover:bg-amber-950/30"
-          : "cursor-pointer hover:bg-muted/50"
-      }
-      onClick={() =>
-        window.open(ROUTES.CLIENT_DETAIL(client._id), "_blank")
-      }
-      onAuxClick={(e) =>
-        e.button === 1 &&
-        window.open(ROUTES.CLIENT_DETAIL(client._id), "_blank")
-      }
-    >
-      <TableCell>
-        <Badge variant="outline">{client.referenceCode}</Badge>
-      </TableCell>
+  /** A middle click opens the full page in a new tab. */
+  const rowProps = (client: Client) => ({
+    onClick: () => open(client),
+    onAuxClick: (event: React.MouseEvent) => {
+      if (event.button === 1) window.open(ROUTES.CLIENT_DETAIL(client._id), "_blank");
+    },
+  });
 
-      <TableCell>
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          <span className="font-medium">{[client.firstName, client.lastName].filter(Boolean).join(" ") || "Client"}</span>
-          <div className="flex flex-wrap gap-1">
-            {client.profileKind === "BROKER" && <Badge variant={getClientTypeColor(client)} className="text-[10px]">{getClientTypeLabel(client)}</Badge>}
-            <Badge variant="outline" className="text-[10px]">{getLeadSourceLabel(client.leadSource)}</Badge>
-          </div>
-        </div>
-      </TableCell>
+  const rowClass = (client: Client) =>
+    cn(
+      "cursor-pointer transition-colors",
+      client._id === selected?._id
+        ? "bg-[#f5ece3] dark:bg-[#3a2d22]"
+        : client.hasPendingArchiveRequest
+          ? "bg-amber-50/70 hover:bg-amber-100/60 dark:bg-amber-950/20"
+          : "hover:bg-[#faf7f4] dark:hover:bg-muted/40"
+    );
 
-      <TableCell className="max-w-[360px]">{renderDemand(client)}</TableCell>
-
-      <TableCell className="text-muted-foreground text-sm">
-        {formatDate(client.createdAt)}
-      </TableCell>
-
-      {canAssignAgent && (
-        <TableCell
-          className="w-[190px] text-center"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <ClientAgentSelect
-            clientId={client._id}
-            agents={agents}
-            value={client.assignedAgent?._id}
-          />
-        </TableCell>
+  const reference = (client: Client) => (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <button
+        type="button"
+        className="rounded-sm text-xs font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Ouvrir ${client.referenceCode}, ${clientName(client)}`}
+      >
+        {client.referenceCode}
+      </button>
+      {toClientState(client.qualificationStatus) === "NEW" && (
+        <Badge className="rounded border-transparent bg-blue-50 px-1.5 py-0 text-[11px] text-blue-700 dark:bg-blue-950 dark:text-blue-200">
+          Nouveau
+        </Badge>
       )}
-
-      <TableCell onClick={(e) => e.stopPropagation()}>
-        {client.hasPendingArchiveRequest ? (
-          <div className="flex items-center gap-2">
-            <Badge className="border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-              <Clock3 className="mr-1 size-3" />
-              Archivage en attente
-            </Badge>
-            {client.canCancelPendingArchiveRequest && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1 border-amber-300 text-amber-800 hover:bg-amber-100 hover:text-amber-900 dark:border-amber-800 dark:text-amber-200"
-                disabled={cancelingClientId === client._id}
-                onClick={() => handleCancelArchiveRequest(client._id)}
-              >
-                {cancelingClientId === client._id ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <X className="size-3.5" />
-                )}
-                Annuler
-              </Button>
-            )}
-          </div>
-        ) : (
-          renderState(client)
-        )}
-      </TableCell>
-
-      <TableCell onClick={(e) => e.stopPropagation()}>
-        <ClientNotesDialog
-          clientId={client._id}
-          clientName={
-            [client.firstName, client.lastName].filter(Boolean).join(" ") ||
-            client.referenceCode
-          }
-          initialNotes={client.extraNotes}
-          preferredLocation={mainDemand(client).main?.preferredLocation}
-          budgetMin={mainDemand(client).main?.budgetMin}
-          budgetMax={mainDemand(client).main?.budgetMax}
-          priceCurrency={mainDemand(client).main?.priceCurrency}
-          wantedPropertyType={mainDemand(client).main?.wantedPropertyType}
-          rooms={mainDemand(client).main?.rooms}
-          clientCreatedAt={client.createdAt}
-        />
-      </TableCell>
-
-      <TableCell onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-1.5">
-          <PhoneActionLink phone={client.phone} asButton className="h-8" followUp={{ clientId: client._id, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode }} />
-          {canNegotiate(client) && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5"
-              title="Ouvrir une négociation"
-              onClick={() => setNegotiationFor({ clientId: client._id, demandId: mainDemand(client).main?._id })}
-            >
-              <Handshake className="h-4 w-4" />
-            </Button>
-          )}
-          <Button
-            asChild
-            size="sm"
-            variant="outline"
-            className="h-8 gap-1.5 whitespace-nowrap"
-            title="Ajouter un suivi"
-          >
-            <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
-              <ListPlus className="h-4 w-4" />
-              Suivi
-            </Link>
-          </Button>
-        </div>
-      </TableCell>
-    </TableRow>
+      {client.profileKind === "BROKER" && (
+        <Badge variant="outline" className="rounded px-1.5 py-0 text-[11px]">Courtier</Badge>
+      )}
+      {client.hasPendingArchiveRequest && (
+        <Badge className="rounded border-amber-300 bg-amber-100 px-1.5 py-0 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          <Clock3 aria-hidden="true" />
+          Archivage en attente
+        </Badge>
+      )}
+    </div>
   );
 
-  const renderClientCard = (client: Client) => (
-    <article key={client._id} className={`rounded-xl border p-3 shadow-sm ${client.hasPendingArchiveRequest ? "border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/20" : "bg-card"}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline">{client.referenceCode}</Badge><Badge variant={getClientTypeColor(client)}>{getClientTypeLabel(client)}</Badge><Badge variant="outline">{getLeadSourceLabel(client.leadSource)}</Badge></div>
-          <p className="mt-2 truncate font-semibold">{[client.firstName, client.lastName].filter(Boolean).join(" ") || "Client"}</p>
-          {client.email && <p className="truncate text-xs text-muted-foreground">{client.email}</p>}
-          <div className="mt-2">{renderDemand(client)}</div>
-        </div>
-        <ClientNotesDialog clientId={client._id} clientName={[client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode} initialNotes={client.extraNotes} preferredLocation={mainDemand(client).main?.preferredLocation} budgetMin={mainDemand(client).main?.budgetMin} budgetMax={mainDemand(client).main?.budgetMax} priceCurrency={mainDemand(client).main?.priceCurrency} wantedPropertyType={mainDemand(client).main?.wantedPropertyType} rooms={mainDemand(client).main?.rooms} clientCreatedAt={client.createdAt} />
+  const noDemand = <p className="text-xs text-muted-foreground">Aucune demande en cours</p>;
+
+  const callButton = (client: Client, iconOnly: boolean) => (
+    <PhoneActionLink
+      phone={client.phone}
+      asButton
+      iconOnly={iconOnly}
+      variant={iconOnly ? "outline" : "default"}
+      className={iconOnly ? "size-9 rounded-md" : "h-11 w-full rounded-md px-2 font-semibold has-[>svg]:px-2"}
+      followUp={{ clientId: client._id, name: clientName(client) }}
+    />
+  );
+
+  // Wide screens, no client open: every demand with its controls.
+  const tableColumns = canAssignAgent
+    ? "grid-cols-[minmax(0,1fr)_148px_132px_52px_78px]"
+    : "grid-cols-[minmax(0,1fr)_132px_52px_78px]";
+
+  const renderTable = () => (
+    <div className="hidden overflow-hidden rounded-lg border bg-background xl:block">
+      <div className={cn("grid gap-x-4 border-b bg-[#faf9f7] px-3 py-2.5 text-xs font-medium text-muted-foreground dark:bg-muted/40", tableColumns)}>
+        <span>Demande du client</span>
+        {canAssignAgent && <span>Agent</span>}
+        <span>État de la demande</span>
+        <span>Appeler</span>
+        <span>Date</span>
       </div>
-      <div className="mt-3 space-y-2 border-t pt-3">
-        <p className="text-xs text-muted-foreground">
-          Client ajouté le {formatDate(client.createdAt)}
-        </p>
-        {client.hasPendingArchiveRequest ? <div className="flex flex-wrap items-center gap-2"><Badge className="border-amber-300 bg-amber-100 text-amber-800"><Clock3 className="mr-1 size-3" />Archivage en attente</Badge>{client.canCancelPendingArchiveRequest && <Button size="sm" variant="outline" disabled={cancelingClientId === client._id} onClick={() => handleCancelArchiveRequest(client._id)}>{cancelingClientId === client._id ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />} Annuler</Button>}</div> : renderState(client)}
-        {canAssignAgent && <ClientAgentSelect clientId={client._id} agents={agents} value={client.assignedAgent?._id} />}
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <PhoneActionLink phone={client.phone} asButton className="w-full" followUp={{ clientId: client._id, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || client.referenceCode }} />
-        <Button variant="outline" size="sm" asChild><Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}><ListPlus className="h-4 w-4" />Suivi</Link></Button>
-        <Button size="sm" onClick={() => window.open(ROUTES.CLIENT_DETAIL(client._id), "_blank")}>Ouvrir</Button>
-      </div>
-    </article>
+      <ul className="divide-y">
+        {clients.map((client) => {
+          const demands = openDemands(client);
+          return (
+            <li key={client._id} {...rowProps(client)} className={cn("space-y-2 px-3 py-3.5", rowClass(client))}>
+              {reference(client)}
+              {(demands.length ? demands : [undefined]).map((demand, index) => (
+                <div key={demand?._id ?? "none"} className={cn("grid items-center gap-x-4", tableColumns)}>
+                  {demand ? (
+                    <div className="grid grid-cols-[88px_minmax(0,1fr)_minmax(0,1.25fr)] items-center gap-x-3">
+                      <DemandTypeChip type={demand.type} />
+                      <div className="space-y-1 text-xs text-muted-foreground">
+                        <DemandProperty demand={demand} className="text-foreground" />
+                        <DemandPlace demand={demand} />
+                      </div>
+                      <div className="space-y-1 text-xs text-muted-foreground">
+                        <DemandBudget demand={demand} />
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          <DemandDetails demand={demand} />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    noDemand
+                  )}
+                  {canAssignAgent &&
+                    (index === 0 ? (
+                      <div {...ownClick}>
+                        <ClientAgentSelect clientId={client._id} agents={agents} value={agentIdOf(client)} className="w-full" />
+                      </div>
+                    ) : (
+                      <span />
+                    ))}
+                  {demand ? (
+                    <div {...ownClick} className="justify-self-start">
+                      <DemandStatusSelect demand={demand} canEdit={canEdit && !client.archived} />
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+                  {index === 0 && (
+                    <>
+                      <div {...ownClick} className="justify-self-start">{callButton(client, true)}</div>
+                      <time className="text-xs tabular-nums text-muted-foreground">{formatDay(client.createdAt)}</time>
+                    </>
+                  )}
+                </div>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
+  // Beside the open client, or on a medium screen: the same demands, to read.
+  const renderCompactList = () => (
+    <ul className={cn("hidden divide-y overflow-hidden rounded-lg border bg-background lg:block", !selected && "xl:hidden")}>
+      {clients.map((client) => (
+        <li
+          key={client._id}
+          {...rowProps(client)}
+          aria-current={client._id === selected?._id ? "true" : undefined}
+          className={cn("space-y-2.5 px-3 py-3", rowClass(client))}
+        >
+          <div className="flex items-start justify-between gap-2">
+            {reference(client)}
+            <time className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatDay(client.createdAt)}</time>
+          </div>
+          {openDemands(client).length === 0 && noDemand}
+          {openDemands(client).map((demand) => (
+            <div key={demand._id} className="flex items-start gap-3">
+              <DemandTypeChip type={demand.type} />
+              <div className="min-w-0 flex-1 space-y-1 text-xs text-muted-foreground">
+                <div className="flex items-start justify-between gap-2 text-foreground">
+                  <DemandProperty demand={demand} className="pt-0.5" />
+                  <DemandStatusBadge status={demand.status} />
+                </div>
+                <DemandBudget demand={demand} />
+                <DemandPlace demand={demand} />
+              </div>
+            </div>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+
+  // Phones and tablets: one card per client, its actions on one even row.
+  const renderCards = () => (
+    <ul className="grid gap-3 lg:hidden">
+      {clients.map((client) => (
+        <li
+          key={client._id}
+          {...rowProps(client)}
+          className={cn("flex flex-col gap-3 rounded-xl border bg-background p-3.5", rowClass(client))}
+        >
+          <div className="space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              {reference(client)}
+              <time className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatDay(client.createdAt)}</time>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-base font-semibold">{clientName(client)}</p>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+          </div>
+          <div className="space-y-3 border-t pt-3">
+            {openDemands(client).length === 0 && noDemand}
+            {openDemands(client).map((demand) => (
+              <div key={demand._id} className="space-y-1.5 text-[13px] text-muted-foreground">
+                <div className="flex items-center justify-between gap-2">
+                  <DemandTypeChip type={demand.type} />
+                  <div {...ownClick}>
+                    <DemandStatusSelect demand={demand} canEdit={canEdit && !client.archived} />
+                  </div>
+                </div>
+                <DemandProperty demand={demand} className="text-foreground" />
+                <DemandBudget demand={demand} />
+                <DemandPlace demand={demand} />
+              </div>
+            ))}
+          </div>
+          <div {...ownClick} className="mt-auto space-y-2 border-t pt-3">
+            {canAssignAgent && (
+              <ClientAgentSelect
+                clientId={client._id}
+                agents={agents}
+                value={agentIdOf(client)}
+                className="w-full [&_[data-slot=select-trigger]]:h-11 [&_[data-slot=select-trigger]]:text-sm"
+              />
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              {callButton(client, false)}
+              <Button asChild variant="outline" className="h-11 w-full rounded-md px-2 font-semibold has-[>svg]:px-2">
+                <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
+                  <ListPlus />
+                  Suivi
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 
   return (
-    <Card>
-      <CardContent className="space-y-3 p-3 md:hidden">
-        {activeClients.map(renderClientCard)}
-        {pendingArchiveClients.length > 0 && <div className="flex items-center gap-2 px-1 pt-2 text-sm font-semibold text-amber-800"><Clock3 className="size-4" />Archivages en attente <Badge variant="outline">{pendingArchiveClients.length}</Badge></div>}
-        {pendingArchiveClients.map(renderClientCard)}
-      </CardContent>
-      <CardContent className="hidden overflow-x-auto md:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Code</TableHead>
-              <TableHead>Client</TableHead>
-              <TableHead>Demande</TableHead>
-              <TableHead>Créé le</TableHead>
-              {canAssignAgent && (
-                <TableHead className="w-[190px] text-center">Agent</TableHead>
-              )}
-              <TableHead>État</TableHead>
-              <TableHead>C.R.</TableHead>
-              <TableHead>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
+    <div className={cn("tracking-normal", selected && "lg:grid lg:grid-cols-[minmax(0,12fr)_minmax(0,13fr)] lg:items-start lg:gap-3")}>
+      <div className="min-w-0">
+        {renderCards()}
+        {renderCompactList()}
+        {!selected && renderTable()}
+      </div>
 
-          <TableBody>
-            {activeClients.map(renderClientRow)}
-            {pendingArchiveClients.length > 0 && (
-              <TableRow className="border-y border-amber-200 bg-amber-50 hover:bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-                <TableCell colSpan={columnCount} className="py-3">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-200">
-                    <Clock3 className="size-4" aria-hidden="true" />
-                    Demandes d&apos;archivage en attente
-                    <Badge
-                      variant="outline"
-                      className="border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-200"
-                    >
-                      {pendingArchiveClients.length}
-                    </Badge>
-                  </div>
-                </TableCell>
-              </TableRow>
-            )}
-            {pendingArchiveClients.map(renderClientRow)}
-          </TableBody>
-        </Table>
-      </CardContent>
+      {selected && (
+        <aside
+          aria-label={`Fiche de ${clientName(selected)}`}
+          className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-background pb-[env(safe-area-inset-bottom)] lg:sticky lg:inset-auto lg:top-4 lg:z-auto lg:max-h-[calc(100dvh-2rem)] lg:rounded-lg lg:border lg:pb-0"
+        >
+          <ClientPanel
+            key={selected._id}
+            client={selected}
+            agents={agents}
+            canAssignAgent={canAssignAgent}
+            canEdit={canEdit}
+            isAdministrator={userRole === "ADMIN" || userRole === "DEVELOPER"}
+            canArchiveDirectly={userRole === "ADMIN"}
+            onNegotiate={(demandId) => setNegotiationFor({ clientId: selected._id, demandId })}
+            onCancelArchive={() => handleCancelArchiveRequest(selected._id)}
+            cancelingArchive={cancelingArchive}
+            onClose={close}
+          />
+        </aside>
+      )}
+
       {negotiationFor && (
         <OpenNegotiationDialog
           clientId={negotiationFor.clientId}
           demandId={negotiationFor.demandId}
           listings={negotiationListings}
           open
-          onOpenChange={(open) => !open && setNegotiationFor(null)}
+          onOpenChange={(isOpenNow) => !isOpenNow && setNegotiationFor(null)}
         />
       )}
-    </Card>
+    </div>
   );
 }

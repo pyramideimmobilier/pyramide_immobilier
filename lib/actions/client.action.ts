@@ -1,8 +1,8 @@
 "use server";
 
-import { ArchiveRequest, Client, Demand, Listing, ReferenceCounter, User } from "@/models";
+import { ArchiveRequest, Client, Demand, Listing, Negotiation, ReferenceCounter, User } from "@/models";
 import { syncClientFromDemands } from "../demand-sync";
-import { OPEN_DEMAND_STATUSES, isDemandType, toClientState } from "@/constants/demands";
+import { OPEN_DEMAND_STATUSES, OPEN_NEGOTIATION_STATUSES, isDemandType, toClientState } from "@/constants/demands";
 import {
   IClient,
   QualificationStatus,
@@ -427,13 +427,23 @@ export async function fetchClients(
     const demandRank: Record<string, number> = { CLOSING: 6, IN_NEGOTIATION: 5, HOT: 4, LUKEWARM: 3, COLD: 2, WON: 1, ABANDONED: 0 };
     const clientDemands = clients.length
       ? await Demand.find({ client: { $in: clients.map((client) => client._id) } })
-          .select("client type status budgetMin budgetMax priceCurrency city preferredLocation wantedPropertyType wantedLayoutNotation rooms roomsMax wantedArea furnished updatedAt")
+          .select("client type status budgetMin budgetMax priceCurrency city preferredLocation wantedPropertyType wantedLayoutNotation rooms roomsMax wantedArea wantedAreaMin furnished floorMin floorMax notes updatedAt")
           .lean<{ _id: Types.ObjectId; client: Types.ObjectId; status: string; updatedAt: Date }[]>()
       : [];
-    const demandsByClient = new Map<string, typeof clientDemands>();
+    // A demand in negotiation links to its negotiation.
+    const negotiatedIds = clientDemands
+      .filter((demand) => demand.status === "IN_NEGOTIATION" || demand.status === "CLOSING")
+      .map((demand) => demand._id);
+    const openNegotiations = negotiatedIds.length
+      ? await Negotiation.find({ demand: { $in: negotiatedIds }, status: { $in: OPEN_NEGOTIATION_STATUSES } })
+          .select("demand")
+          .lean<{ _id: Types.ObjectId; demand: Types.ObjectId }[]>()
+      : [];
+    const negotiationByDemand = new Map(openNegotiations.map((n) => [String(n.demand), String(n._id)]));
+    const demandsByClient = new Map<string, ((typeof clientDemands)[number] & { openNegotiationId?: string })[]>();
     for (const demand of clientDemands) {
       const list = demandsByClient.get(String(demand.client)) ?? [];
-      list.push(demand);
+      list.push({ ...demand, openNegotiationId: negotiationByDemand.get(String(demand._id)) });
       demandsByClient.set(String(demand.client), list);
     }
     for (const list of demandsByClient.values()) {
@@ -927,7 +937,9 @@ export async function updateClient(
 
 export async function updateClientNotes(
   clientId: string,
-  extraNotes: string
+  extraNotes: string,
+  /** Left as it is when not given. */
+  qualificationNotes?: string
 ): Promise<ActionResponse> {
   const user = await getUserBySessionEmail();
 
@@ -950,7 +962,10 @@ export async function updateClientNotes(
 
     await dbConnect();
 
-    const client = await Client.findByIdAndUpdate(clientId, { extraNotes });
+    const client = await Client.findByIdAndUpdate(clientId, {
+      extraNotes,
+      ...(qualificationNotes !== undefined ? { qualificationNotes } : {}),
+    });
 
     if (!client) {
       return {
@@ -1677,7 +1692,8 @@ export async function fetchClientPipelineCounts(): Promise<
     const withDemand = await Demand.distinct("client", { client: { $in: clientIds } });
     const visible = { ...baseFilter, $and: [{ $or: [{ type: { $ne: "SELLER" } }, { _id: { $in: withDemand } }] }] };
 
-    const [total, fresh, qualified, ...byDemand] = await Promise.all([
+    const [openDemands, total, fresh, qualified, ...byDemand] = await Promise.all([
+      Demand.countDocuments({ client: { $in: clientIds }, status: { $in: OPEN_DEMAND_STATUSES } }),
       Client.countDocuments(visible),
       Client.countDocuments({ ...visible, ...clientStateFilter("NEW") }),
       Client.countDocuments({ ...visible, ...clientStateFilter("QUALIFIED") }),
@@ -1690,6 +1706,7 @@ export async function fetchClientPipelineCounts(): Promise<
       success: true,
       data: [
         { stage: "TOTAL", count: total },
+        { stage: "DEMANDS", count: openDemands },
         { stage: "NEW", count: fresh },
         { stage: "QUALIFIED", count: qualified },
         ...OPEN_DEMAND_STATUSES.map((stage, i) => ({ stage, count: byDemand[i] })),
