@@ -428,10 +428,10 @@ export async function generateDocument(
         // Keep the model's dotted blank so the printed form can still be filled by hand.
         formattedValue = variable.blank ?? "";
       } else {
-        formattedValue = String(rawValue);
+        formattedValue = template.sentences ? String(rawValue).trim() : String(rawValue);
       }
       // In the agency's models the value replaces a dotted blank glued to its label: add spaces around it.
-      if (variable.blank !== undefined && !variable.optionsOnly && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
+      if (!template.sentences && variable.blank !== undefined && !variable.optionsOnly && formattedValue !== variable.blank) formattedValue = ` ${formattedValue.trim()} `;
 
       templateData[placeholder] = formattedValue;
     }

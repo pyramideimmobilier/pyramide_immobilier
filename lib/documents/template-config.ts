@@ -40,6 +40,8 @@ export interface DocumentTemplate {
   icon: string;
   /** Mandates get the next number of the agency's mandate register automatically. */
   autoNumber?: boolean;
+  /** Written as sentences with their own spaces: the values are printed without spaces around them. */
+  sentences?: boolean;
   /** Title of the property column: the mandate's property, the property visited, or what the client looks for. */
   propertyTitle?: string;
 }
