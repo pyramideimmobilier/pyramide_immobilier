@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import PhoneActionLink from "@/components/PhoneActionLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getDemandStatus, toClientState } from "@/constants/demands";
+import { getClientState, getDemandStatus } from "@/constants/demands";
 import ROUTES from "@/constants/routes";
 import { cancelClientArchiveRequest } from "@/lib/actions/archiveRequest.action";
 import type { NegotiationListingOption } from "@/lib/actions/negotiation.action";
@@ -157,11 +157,9 @@ export default function ClientsTable({
       >
         {client.referenceCode}
       </button>
-      {toClientState(client.qualificationStatus) === "NEW" && (
-        <Badge className="rounded border-transparent bg-blue-50 px-1.5 py-0 text-[11px] text-blue-700 dark:bg-blue-950 dark:text-blue-200">
-          Nouveau
-        </Badge>
-      )}
+      <Badge className={cn("rounded px-1.5 py-0 text-[11px]", getClientState(client.qualificationStatus).className, "border-transparent dark:border-transparent")}>
+        {getClientState(client.qualificationStatus).label}
+      </Badge>
       {client.profileKind === "BROKER" && (
         <Badge variant="outline" className="rounded px-1.5 py-0 text-[11px]">Courtier</Badge>
       )}
