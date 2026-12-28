@@ -30,7 +30,20 @@ function getClientTypesForListing(listing: Listing): Array<Client["type"]> {
   return [];
 }
 
+/** A demand for an apartment is only answered by apartments; "Autre" accepts everything. */
+function propertyTypeFits(listing: Listing, client: Client): boolean {
+  const kind = (type?: string) => {
+    const name = type?.trim().toLowerCase();
+    return name === "commercial" ? "local commercial" : name;
+  };
+  const wanted = kind(client.wantedPropertyType);
+  return !wanted || wanted === "autre" || wanted === kind(listing.propertyType);
+}
+
 function getBudgetWindow(client: Client): BudgetWindow | null {
+  // Listings are priced in dinars: a budget in euros or dollars cannot be compared with them.
+  if (client.priceCurrency && client.priceCurrency !== "DZD") return null;
+
   const budgetReference =
     client.budgetMax !== undefined
       ? Number(client.budgetMax)
@@ -248,11 +261,13 @@ export async function matchDemandToListings(
 
     const budgetWindow = getBudgetWindow(client);
     const scored: MatchedListing[] = listings
+      .filter((l) => propertyTypeFits(l, client))
       .map((l) => {
         const price = Number(l.price);
         const budgetMax =
           client.budgetMax !== undefined ? Number(client.budgetMax) : undefined;
         const overBudget =
+          budgetWindow !== null &&
           budgetMax !== undefined &&
           !isNaN(price) &&
           price > budgetMax &&
@@ -344,6 +359,7 @@ export async function matchListingToClients(
     );
 
     const scored: MatchedClient[] = clients
+      .filter((c) => propertyTypeFits(listing, c))
       .map((c) => ({ ...c, matchScore: scoreClient(c, listing) }))
       .filter((c) => {
         const budgetWindow = budgetWindowCache[c.demandId];

@@ -21,7 +21,6 @@ import { ListingsSkeleton } from "@/components/skeletons/ListingsSkeleton";
 import ClientsTable from "@/components/ClientsTable";
 import ClientsFilter from "@/components/ClientsFilter";
 import { PaginationControls } from "@/components/PaginationControls";
-import { PipelineBar } from "@/components/pipeline/PipelineBar";
 import { ClientFilters } from "@/types/client";
 import { pluralize } from "@/lib/pluralize";
 import ROUTES from "@/constants/routes";
@@ -184,19 +183,12 @@ export default async function ClientPage({
         <PendingArchiveRequests requests={archiveRequests} entityLabel="clients" />
       )}
 
-      {showStates && !isArchiveView && (
-        <PipelineBar
-          counts={countsResult.data ?? []}
-          pendingNegotiationVerificationCount={
-            pendingNegotiationVerificationResult.data ?? 0
-          }
-        />
-      )}
-
       <ClientsFilter
         key={isArchiveView ? "archives" : "active"}
         agents={isAdmin ? agentsResult.data || [] : []}
         canFilterByAgent={isAdmin}
+        counts={showStates && !isArchiveView ? (countsResult.data ?? []) : undefined}
+        pendingNegotiationVerificationCount={pendingNegotiationVerificationResult.data ?? 0}
       />
 
       <Suspense fallback={<ListingsSkeleton />}>

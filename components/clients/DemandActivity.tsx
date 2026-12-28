@@ -32,7 +32,7 @@ const visitProperty = (visit: PopulatedVisit) =>
 
 /**
  * What is done for one demand: its suivi, its visits, the properties that
- * answer it and the negotiation. Folded, it only says how many there are.
+ * answer it and the negotiation. Each part opens and closes on its own.
  */
 export function DemandActivity({
   client,
@@ -50,42 +50,20 @@ export function DemandActivity({
   /** Not given when a negotiation cannot be opened on this demand. */
   onNegotiate?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const planned = visits.filter((visit) => visit.status === "SCHEDULED");
-  // The visits come latest first: the last planned one still ahead is the next one.
-  const next = planned.filter((visit) => new Date(visit.scheduledAt) >= new Date()).at(-1);
-  const summary = [
-    loading ? "Suivi" : `Suivi (${followUps.length})`,
-    next ? `Visite le ${formatMoment(next.scheduledAt)}` : visits.length ? `${visits.length} ${visits.length > 1 ? "visites" : "visite"}` : "",
-  ].filter(Boolean).join(" · ");
-
   return (
-    <div className="border-t pt-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-10 w-full items-center gap-2 rounded-sm text-left text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ListPlus className={iconClass} aria-hidden="true" />
-        <span className="flex-1">{summary}</span>
-        {loading ? (
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
-        )}
-      </button>
-
-      {open ? (
-        <div className="divide-y border-t *:py-3 *:last:pb-0">
-          <FollowUps client={client} demandId={demandId} followUps={followUps} />
-          <section className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <Title icon={CalendarDays}>Visites</Title>
-              <VisitButton client={client} demandId={demandId} />
-            </div>
+    <div className="divide-y border-t *:py-2 *:last:pb-0">
+      <Fold icon={ListPlus} title={loading ? "Suivi" : `Suivi (${followUps.length})`} loading={loading}>
+        <FollowUps client={client} demandId={demandId} followUps={followUps} />
+      </Fold>
+      <section>
+        <div className="flex min-h-9 items-center justify-between gap-2">
+          <Title icon={CalendarDays}>Visites{visits.length ? ` (${visits.length})` : ""}</Title>
+          <VisitButton client={client} demandId={demandId} />
+        </div>
+        {visits.length > 0 && (
+          <div className="mt-2 divide-y border-t text-[13px]">
             {visits.map((visit) => (
-              <div key={visit._id} className="space-y-2 border-t pt-2 text-[13px]">
+              <div key={visit._id} className="space-y-2 py-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-semibold">{formatMoment(visit.scheduledAt)}</p>
@@ -101,21 +79,57 @@ export function DemandActivity({
                 )}
               </div>
             ))}
-          </section>
-          <MatchingListings client={client} demandId={demandId} />
-          {onNegotiate && (
-            <div className="flex justify-end">
-              <Button variant="outline" className={smallButton} onClick={onNegotiate}>
-                <Handshake />
-                Passer en négociation
-              </Button>
-            </div>
-          )}
+          </div>
+        )}
+      </section>
+      <MatchingListings client={client} demandId={demandId} />
+      {onNegotiate && (
+        <div className="flex justify-end">
+          <Button variant="outline" className={smallButton} onClick={onNegotiate}>
+            <Handshake />
+            Passer en négociation
+          </Button>
         </div>
-      ) : (
-        <VisitButton client={client} demandId={demandId} />
       )}
     </div>
+  );
+}
+
+/** One line that opens and closes alone, without touching the others. */
+function Fold({
+  icon,
+  title,
+  loading,
+  onOpen,
+  children,
+}: {
+  icon: typeof House;
+  title: string;
+  loading?: boolean;
+  onOpen?: () => void;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          if (!open) onOpen?.();
+        }}
+        className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Title icon={icon}>{title}</Title>
+        {loading ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden="true" />
+        )}
+      </button>
+      {open && <div className="pt-2">{children}</div>}
+    </section>
   );
 }
 
@@ -173,8 +187,7 @@ function FollowUps({ client, demandId, followUps }: { client: Client; demandId: 
   };
 
   return (
-    <section className="space-y-2">
-      <Title icon={ListPlus}>Suivi de la demande</Title>
+    <div className="space-y-2">
       <Textarea
         aria-label="Ajouter au suivi de la demande"
         value={note}
@@ -211,20 +224,18 @@ function FollowUps({ client, demandId, followUps }: { client: Client; demandId: 
       {followUps.length > RECENT_FOLLOW_UPS && (
         <p className="text-xs text-muted-foreground">Les plus anciens sont dans « Voir les suivis », en bas de la fiche.</p>
       )}
-    </section>
+    </div>
   );
 }
 
 function MatchingListings({ client, demandId }: { client: Client; demandId: string }) {
-  const [open, setOpen] = useState(false);
   const [listings, setListings] = useState<MatchedListing[]>();
   const [error, setError] = useState("");
   const assigned = Boolean(client.assignedAgent);
 
   // Searched on demand: it reads all the agency's listings.
-  const toggle = async () => {
-    setOpen(!open);
-    if (open || listings || !assigned) return;
+  const search = async () => {
+    if (listings || !assigned) return;
     setError("");
     const result = await matchDemandToListings(demandId);
     if (result.success) setListings(result.data ?? []);
@@ -232,18 +243,8 @@ function MatchingListings({ client, demandId }: { client: Client; demandId: stri
   };
 
   return (
-    <section>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={toggle}
-        className="flex min-h-8 w-full items-center justify-between gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Title icon={House}>Biens qui correspondent{listings ? ` (${listings.length})` : ""}</Title>
-        <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden="true" />
-      </button>
-      {open && (
-        <div className="pt-2 text-[13px]">
+    <Fold icon={House} title={`Biens qui correspondent${listings ? ` (${listings.length})` : ""}`} onOpen={search}>
+      <div className="text-[13px]">
           {listings?.length ? (
             <ul className="divide-y border-t">
               {listings.map((listing) => (
@@ -268,8 +269,7 @@ function MatchingListings({ client, demandId }: { client: Client; demandId: stri
                 : error || (listings ? "Aucun bien ne correspond pour l’instant." : "Recherche des biens…")}
             </p>
           )}
-        </div>
-      )}
-    </section>
+      </div>
+    </Fold>
   );
 }
