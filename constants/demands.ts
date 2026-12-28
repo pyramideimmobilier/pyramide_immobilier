@@ -18,17 +18,17 @@ export type DemandStatus =
 export const DEMAND_STATUSES: {
   value: DemandStatus;
   label: string;
-  /** Badge classes */
+  /** Badge classes. The dark ones also replace the dark background of a select. */
   className: string;
   open: boolean;
 }[] = [
-  { value: "COLD", label: "Froid", className: "border-sky-200 bg-sky-50 text-sky-700", open: true },
-  { value: "LUKEWARM", label: "Tiède", className: "border-amber-200 bg-amber-50 text-amber-700", open: true },
-  { value: "HOT", label: "Chaud", className: "border-red-200 bg-red-50 text-red-700", open: true },
-  { value: "IN_NEGOTIATION", label: "En négociation", className: "border-purple-200 bg-purple-50 text-purple-700", open: true },
-  { value: "CLOSING", label: "Closing", className: "border-indigo-200 bg-indigo-50 text-indigo-700", open: true },
-  { value: "WON", label: "Conclue", className: "border-emerald-200 bg-emerald-50 text-emerald-700", open: false },
-  { value: "ABANDONED", label: "Abandonnée", className: "border-slate-200 bg-slate-50 text-slate-500", open: false },
+  { value: "COLD", label: "Froid", className: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:hover:bg-sky-950 dark:text-sky-200", open: true },
+  { value: "LUKEWARM", label: "Tiède", className: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:hover:bg-amber-950 dark:text-amber-200", open: true },
+  { value: "HOT", label: "Chaud", className: "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:hover:bg-red-950 dark:text-red-200", open: true },
+  { value: "IN_NEGOTIATION", label: "En négociation", className: "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950 dark:hover:bg-purple-950 dark:text-purple-200", open: true },
+  { value: "CLOSING", label: "Closing", className: "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950 dark:hover:bg-indigo-950 dark:text-indigo-200", open: true },
+  { value: "WON", label: "Conclue", className: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:hover:bg-emerald-950 dark:text-emerald-200", open: false },
+  { value: "ABANDONED", label: "Abandonnée", className: "border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-950 dark:text-slate-200", open: false },
 ];
 
 export const DEMAND_STATUS_VALUES = DEMAND_STATUSES.map((s) => s.value);
@@ -66,10 +66,10 @@ export const isDemandType = (value?: string): value is DemandType =>
 /** The client's own state, separate from the state of each demand. */
 export type ClientState = "NEW" | "QUALIFIED" | "NOT_RELEVANT" | "ARCHIVED";
 export const CLIENT_STATES: { value: ClientState; label: string; className: string }[] = [
-  { value: "NEW", label: "Nouveau", className: "border-blue-200 bg-blue-50 text-blue-700" },
-  { value: "QUALIFIED", label: "Qualifié", className: "border-green-200 bg-green-50 text-green-700" },
-  { value: "NOT_RELEVANT", label: "Non pertinent", className: "border-yellow-200 bg-yellow-50 text-yellow-700" },
-  { value: "ARCHIVED", label: "Archivé", className: "border-gray-200 bg-gray-50 text-gray-600" },
+  { value: "NEW", label: "Nouveau", className: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:hover:bg-blue-950 dark:text-blue-200" },
+  { value: "QUALIFIED", label: "Qualifié", className: "border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:hover:bg-green-950 dark:text-green-200" },
+  { value: "NOT_RELEVANT", label: "Non pertinent", className: "border-yellow-200 bg-yellow-50 text-yellow-700 dark:border-yellow-800 dark:bg-yellow-950 dark:hover:bg-yellow-950 dark:text-yellow-200" },
+  { value: "ARCHIVED", label: "Archivé", className: "border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-800 dark:bg-gray-950 dark:hover:bg-gray-950 dark:text-gray-200" },
 ];
 
 /** Old qualification values, kept in older records, read as the new client states. */

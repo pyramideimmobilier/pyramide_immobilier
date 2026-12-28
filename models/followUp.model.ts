@@ -5,6 +5,8 @@ export interface IFollowUp {
   _id?: string;
   listing?: Schema.Types.ObjectId;
   client: Schema.Types.ObjectId;
+  /** The demand it is about; older records only know the client. */
+  demand?: Schema.Types.ObjectId;
   agent: Schema.Types.ObjectId;
   type: "COLD" | "WARM" | "HOT" | "CUSTOM";
   context: "CLIENT" | "LISTING";
@@ -32,6 +34,11 @@ const FollowUpSchema = new Schema<IFollowUp>(
       type: Schema.Types.ObjectId,
       ref: "Client",
       required: true,
+    },
+
+    demand: {
+      type: Schema.Types.ObjectId,
+      ref: "Demand",
     },
 
     agent: {

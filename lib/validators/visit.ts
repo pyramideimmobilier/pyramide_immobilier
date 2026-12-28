@@ -4,6 +4,7 @@ export const scheduleVisitSchema = z
   .object({
     listingId: z.string().optional(),
     clientId: z.string().min(1, "Client requis"),
+    demandId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
     isExternalListing: z.boolean().default(false),
     externalListingRef: z.string().trim().optional(),
     // A property of another agency: the agency and the address are required, the rest is optional.

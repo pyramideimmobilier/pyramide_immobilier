@@ -71,6 +71,8 @@ const TIME_OPTIONS = generateTimeOptions();
 
 interface Props {
   prefilledClientId?: string;
+  /** The demand of that client the visit answers. */
+  demandId?: string;
   prefilledListingId?: string;
   prefilledClientOption?: ComboboxOption;
   prefilledListingOption?: ComboboxOption;
@@ -90,6 +92,7 @@ export interface VisitFormInitial {
 
 interface FormProps {
   prefilledClientId?: string;
+  demandId?: string;
   prefilledListingId?: string;
   prefilledClientOption?: ComboboxOption;
   prefilledListingOption?: ComboboxOption;
@@ -129,6 +132,7 @@ function applyTimePart(current: Date | string | undefined, time: string) {
 
 export function ScheduleVisitDialog({
   prefilledClientId,
+  demandId,
   prefilledListingId,
   prefilledClientOption,
   prefilledListingOption,
@@ -154,6 +158,7 @@ export function ScheduleVisitDialog({
         {open && (
           <ScheduleVisitForm
             prefilledClientId={prefilledClientId}
+            demandId={demandId}
             prefilledListingId={prefilledListingId}
             prefilledClientOption={prefilledClientOption}
             prefilledListingOption={prefilledListingOption}
@@ -169,6 +174,7 @@ export function ScheduleVisitDialog({
 /** The visit form of the Visites page, also shown in the AI assistant's chat. */
 export function ScheduleVisitForm({
   prefilledClientId,
+  demandId,
   prefilledListingId,
   prefilledClientOption,
   prefilledListingOption,
@@ -288,7 +294,7 @@ export function ScheduleVisitForm({
   const isExternal = form.watch("isExternalListing");
 
   async function onSubmit(values: FormValues) {
-    const result = await scheduleVisit({ ...values, assignedAgentId: values.assignedAgentId || undefined });
+    const result = await scheduleVisit({ ...values, demandId, assignedAgentId: values.assignedAgentId || undefined });
     if (!result.success) {
       toast.error("Erreur", { description: result.error?.message });
       return;

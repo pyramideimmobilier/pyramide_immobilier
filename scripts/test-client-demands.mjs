@@ -76,3 +76,16 @@ test("a demand needs a type; criteria are optional and never negative", () => {
   assert.equal(createDemandSchema.safeParse({ type: "BUYER", clientId: "x", status: "HOT" }).success, true);
   assert.equal(createDemandSchema.safeParse({ type: "BUYER", clientId: "x", status: "WON" }).success, false);
 });
+
+test("a suivi and a visit can name the demand they are about; older ones have none", async () => {
+  const { FollowUpSchema } = await jiti.import(path.join(root, "lib/validators/followUp.ts"));
+  const { scheduleVisitSchema } = await jiti.import(path.join(root, "lib/validators/visit.ts"));
+  const id = "6b321f56bfd97774489f49a0";
+  const followUp = { client: id, type: "CUSTOM", note: "Appelé" };
+  const visit = { clientId: id, listingId: id, scheduledAt: new Date() };
+  assert.equal(FollowUpSchema.parse({ ...followUp, demand: id }).demand, id);
+  assert.equal(scheduleVisitSchema.parse({ ...visit, demandId: id }).demandId, id);
+  assert.ok(FollowUpSchema.safeParse(followUp).success && scheduleVisitSchema.safeParse(visit).success);
+  assert.ok(!FollowUpSchema.safeParse({ ...followUp, demand: "autre" }).success);
+  assert.ok(!scheduleVisitSchema.safeParse({ ...visit, demandId: "autre" }).success);
+});
