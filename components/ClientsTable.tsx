@@ -30,6 +30,8 @@ import { OpenNegotiationDialog } from "./negotiations/OpenNegotiationDialog";
 
 /** The open client, kept in the address: "back" closes the panel and a refresh keeps it. */
 const PANEL_PARAM = "fiche";
+/** Space kept above and below the panel, in pixels. */
+const PANEL_GAP = 16;
 
 type ClientsTableProps = {
   clients: Client[];
@@ -74,6 +76,22 @@ export default function ClientsTable({
     if (!isOpen) return;
     document.body.classList.add("max-lg:overflow-hidden");
     return () => document.body.classList.remove("max-lg:overflow-hidden");
+  }, [isOpen]);
+
+  // On a computer the panel scrolls by itself, down to the bottom of the
+  // screen, whatever the place of the list on the page.
+  const listArea = useRef<HTMLDivElement>(null);
+  const [panelTop, setPanelTop] = useState(PANEL_GAP);
+  useEffect(() => {
+    if (!isOpen) return;
+    const measure = () => setPanelTop(Math.max(PANEL_GAP, Math.round(listArea.current?.getBoundingClientRect().top ?? 0)));
+    measure();
+    window.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+    };
   }, [isOpen]);
 
   const address = (id: string | null) => {
@@ -331,7 +349,7 @@ export default function ClientsTable({
   );
 
   return (
-    <div className={cn("tracking-normal", selected && "lg:grid lg:grid-cols-[minmax(0,12fr)_minmax(0,13fr)] lg:items-start lg:gap-3")}>
+    <div ref={listArea} className={cn("tracking-normal", selected && "lg:grid lg:grid-cols-[minmax(0,12fr)_minmax(0,13fr)] lg:items-start lg:gap-3")}>
       <div className="min-w-0">
         {renderCards()}
         {renderCompactList()}
@@ -340,11 +358,12 @@ export default function ClientsTable({
 
       {selected && (
         <aside
+          key={selected._id}
+          style={{ "--panel-height": `max(20rem, 100dvh - ${panelTop + PANEL_GAP}px)` } as React.CSSProperties}
           aria-label={`Fiche de ${clientName(selected)}`}
-          className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-background pb-[env(safe-area-inset-bottom)] lg:sticky lg:inset-auto lg:top-4 lg:z-auto lg:max-h-[calc(100dvh-2rem)] lg:rounded-lg lg:border lg:pb-0"
+          className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-background pb-[env(safe-area-inset-bottom)] lg:sticky lg:inset-auto lg:top-4 lg:z-auto lg:max-h-(--panel-height) lg:rounded-lg lg:border lg:pb-0"
         >
           <ClientPanel
-            key={selected._id}
             client={selected}
             agents={agents}
             canAssignAgent={canAssignAgent}

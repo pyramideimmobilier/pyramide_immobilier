@@ -10,6 +10,7 @@ export class VisitSlotConflict extends Error {}
 type VisitData = {
   agent: string;
   client: string;
+  demand?: string;
   listing?: string;
   scheduledAt: Date;
   status: VisitStatus;

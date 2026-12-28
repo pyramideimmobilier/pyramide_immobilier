@@ -1,6 +1,7 @@
 interface FollowUpInput {
   listing?: string;
   client: string;
+  demand?: string;
   agent?: string;
   type: "COLD" | "WARM" | "HOT" | "CUSTOM";
   title?: string;

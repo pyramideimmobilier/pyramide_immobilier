@@ -194,12 +194,12 @@ export default function ListingForm({
           documents: [],
           isFeatured: false,
           isPublished: false,
-          sellerProfileKind: "INDIVIDUAL",
-          sellerFirstName: "",
-          sellerLastName: "",
-          sellerPhone: "",
-          sellerPhone2: "",
-          sellerEmail: "",
+          sellerProfileKind: client?.profileKind ?? "INDIVIDUAL",
+          sellerFirstName: client?.firstName ?? "",
+          sellerLastName: client?.lastName ?? "",
+          sellerPhone: client?.phone ?? "",
+          sellerPhone2: client?.phone2 ?? "",
+          sellerEmail: client?.email ?? "",
         },
   });
 

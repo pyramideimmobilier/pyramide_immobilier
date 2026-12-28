@@ -3,6 +3,7 @@ export type VisitOutcome = "INTERESTED" | "NOT_INTERESTED" | "UNDECIDED";
 
 export type PopulatedVisit = {
   _id: string;
+  demand?: string;
   scheduledAt: string | Date;
   status: VisitStatus;
   outcome?: VisitOutcome;

@@ -4,6 +4,7 @@ export const FollowUpSchema = z.object({
   title: z.string().optional(),
   listing: z.string().optional(),
   client: z.string().min(1, "Client requis"),
+  demand: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
   agent: z.string().min(1).optional(),
   channel: z.enum(["CALL", "EMAIL", "WHATSAPP", "VISIT"]).optional(),
   note: z.string().min(1, "Note requise"),

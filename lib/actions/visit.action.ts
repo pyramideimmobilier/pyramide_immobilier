@@ -58,6 +58,7 @@ export async function scheduleVisit(
   const {
     listingId,
     clientId,
+    demandId,
     isExternalListing,
     externalListingRef,
     externalProperty,
@@ -96,6 +97,9 @@ export async function scheduleVisit(
         : { assignedAgent: user.data._id }),
     });
     if (!accessibleClient) return { success: false, error: { message: "Client introuvable dans vos dossiers accessibles" }, status: 404 };
+    if (demandId && !(await Demand.exists({ _id: demandId, client: clientId }))) {
+      return { success: false, error: { message: "Demande introuvable pour ce client" }, status: 404 };
+    }
     if (assignedAgentId) {
       // Another agency's property can be assigned once its agency and address are known.
       if (visitStatus !== "SCHEDULED" || (isExternalListing && !(externalProperty?.agency && externalProperty.address)) || scheduledAt <= new Date()) {
@@ -174,6 +178,7 @@ export async function scheduleVisit(
     const visitData = {
       listing: !isExternalListing && listingId ? listingId : undefined,
       client: clientId,
+      demand: demandId,
       agent: assignedAgentId ?? user.data._id,
       isExternalListing: isExternalListing ?? false,
       // Another agency's property: shown everywhere as "Agence <nom> · <adresse>".
@@ -236,7 +241,7 @@ async function recordScheduledVisit(visitId: string) {
       .populate("listing", "title referenceCode")
       .populate("agent", "firstname lastname")
       .lean<{
-        _id: Types.ObjectId; scheduledAt: Date; externalListingRef?: string; externalProperty?: { agency?: string; address?: string };
+        _id: Types.ObjectId; demand?: Types.ObjectId; scheduledAt: Date; externalListingRef?: string; externalProperty?: { agency?: string; address?: string };
         client?: { _id: Types.ObjectId; firstName?: string; lastName?: string; referenceCode?: string };
         listing?: { _id: Types.ObjectId; title?: string; referenceCode?: string };
         agent?: { _id: Types.ObjectId; firstname?: string; lastname?: string };
@@ -251,7 +256,7 @@ async function recordScheduledVisit(visitId: string) {
       : visit.externalListingRef || "bien externe";
 
     await FollowUp.create({
-      client: visit.client._id, agent: visit.agent._id, listing: visit.listing?._id,
+      client: visit.client._id, demand: visit.demand, agent: visit.agent._id, listing: visit.listing?._id,
       type: "WARM", context: "CLIENT", status: "DONE", completedAt: new Date(),
       title: "Visite prévue",
       note: `Visite prévue le ${day} à ${hour} avec ${agentName || "l’agent"} — bien ${property}`,
@@ -380,7 +385,7 @@ export async function completeVisit(
         ...(nextClientStage ? { pipelineStage: nextClientStage } : {}),
       });
       if (hasDemands && outcome === "INTERESTED") {
-        const demandId = await findDemandForNegotiation({ client: clientId, listing: visit.listing?.toString() });
+        const demandId = visit.demand?.toString() ?? await findDemandForNegotiation({ client: clientId, listing: visit.listing?.toString() });
         if (demandId) {
           await Demand.updateOne({ _id: demandId, status: { $in: ["COLD", "LUKEWARM"] } }, { $set: { status: "HOT" } });
           await syncClientFromDemands(clientId);
@@ -390,6 +395,7 @@ export async function completeVisit(
         await FollowUp.create({
           listing: visit.listing,
           client: visit.client,
+          demand: visit.demand,
           agent: visit.agent,
           type: outcome === "INTERESTED" ? "HOT" : "CUSTOM",
           context: "CLIENT",

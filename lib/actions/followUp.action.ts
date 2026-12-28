@@ -3,7 +3,7 @@
 import dbConnect from "../mongoose";
 import { withMainDemandCriteria } from "@/lib/demand-sync";
 import { createVisitInSlot, VisitSlotConflict } from "@/lib/visit-slot";
-import { Client, FollowUp, Listing } from "@/models";
+import { Client, Demand, FollowUp, Listing } from "@/models";
 import action from "../handlers/action";
 import {
   FollowUpSchema,
@@ -50,6 +50,11 @@ export async function createFollowUp(
   try {
     await dbConnect();
 
+    const { client, demand } = validationResult.params ?? {};
+    if (demand && !(await Demand.exists({ _id: demand, client }))) {
+      return { success: false, error: { message: "Demande introuvable pour ce client" }, status: 404 };
+    }
+
     const isAdmin =
       user.data.role === "ADMIN" ||
       user.data.role === "MANAGER" ||
@@ -95,6 +100,7 @@ export async function createFollowUp(
       const visit = await createVisitInSlot({
         listing: followUp.listing?.toString(),
         client: followUp.client.toString(),
+        demand: followUp.demand?.toString(),
         agent: followUp.agent.toString(),
         isExternalListing: !followUp.listing,
         externalListingRef: !followUp.listing

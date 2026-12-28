@@ -309,6 +309,7 @@ interface FollowUp {
   _id?: string;
   listing: Schema.Types.ObjectId;
   client: Schema.Types.ObjectId;
+  demand?: string;
   agent?: Schema.Types.ObjectId;
   type: "COLD" | "WARM" | "HOT" | "CUSTOM";
   context?: "CLIENT" | "LISTING";

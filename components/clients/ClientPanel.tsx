@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -12,7 +12,6 @@ import {
   Clock3,
   FileText,
   Globe,
-  Handshake,
   House,
   ListPlus,
   Loader2,
@@ -27,19 +26,16 @@ import ClientAgentSelect from "@/components/ClientAgentSelect";
 import PhoneActionLink from "@/components/PhoneActionLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { ScheduleVisitDialog } from "@/components/visits/ScheduleVisitDialog";
-import { describeDemandProperty, getClientState, getDemandStatus, getDemandTypeLabel } from "@/constants/demands";
+import { getClientState, getDemandStatus } from "@/constants/demands";
 import ROUTES from "@/constants/routes";
 import { getLeadSourceLabel } from "@/constants/values";
 import { updateClientNotes } from "@/lib/actions/client.action";
+import { fetchFollowUpsByClient } from "@/lib/actions/followUp.action";
+import { fetchVisitsByClient } from "@/lib/actions/visit.action";
 import { cn } from "@/lib/utils";
+import type { PopulatedVisit } from "@/types/visit";
 import ClientFollowUpsDialog from "./ClientFollowUpsDialog";
 import ClientStateSelect from "./ClientStateSelect";
 import {
@@ -50,14 +46,15 @@ import {
   DemandStatusSelect,
   DemandTypeChip,
 } from "./DemandBadges";
+import { DemandActivity } from "./DemandActivity";
 import { DemandForm } from "./DemandForm";
 import { clientName, formatDay, formatPhone } from "./client-display";
 
 const actionClass = "h-10 w-full rounded-md font-semibold";
 
 /**
- * A client next to the list: who it is, what it looks for, and the actions of
- * the day. The rest (visits, matching, documents) is on the full page.
+ * A client next to the list: who it is, what it looks for, and what is done
+ * for each demand. The rest (documents, details) is on the full page.
  */
 export function ClientPanel({
   client,
@@ -88,10 +85,21 @@ export function ClientPanel({
   const demands = (client.demands ?? []).filter((d) => getDemandStatus(d.status).open);
   const editing = demands.find((d) => d._id === editingId);
   const canEditDemands = canEdit && !client.archived;
-  const negotiable =
-    canEditDemands && !client.hasPendingArchiveRequest
-      ? demands.filter((d) => d.status !== "IN_NEGOTIATION" && d.status !== "CLOSING")
-      : [];
+  const canNegotiate = (demand: { status: string }) =>
+    canEditDemands && !client.hasPendingArchiveRequest && demand.status !== "IN_NEGOTIATION" && demand.status !== "CLOSING";
+
+  // Read when the client opens, and again each time the page is refreshed after a change.
+  const [activity, setActivity] = useState<{ followUps: FollowUp[]; visits: PopulatedVisit[] }>();
+  useEffect(() => {
+    let current = true;
+    void Promise.all([fetchFollowUpsByClient(client._id), fetchVisitsByClient(client._id, 1, 50)]).then(([followUps, visits]) => {
+      if (current) setActivity({ followUps: followUps.data ?? [], visits: visits.data?.visits ?? [] });
+    });
+    return () => { current = false; };
+  }, [client]);
+  // Records made before the demands were linked belong to the demand when it is the only one.
+  const isOf = (demandId: string) => (item: { demand?: string }) =>
+    item.demand ? item.demand === demandId : client.demands?.length === 1;
   const visitClient = useMemo(
     () => ({ value: client._id, label: name, metadata: client.referenceCode }),
     [client._id, client.referenceCode, name]
@@ -120,19 +128,16 @@ export function ClientPanel({
     );
   }
 
-  const negotiateLabel = (
-    <>
-      <Handshake />
-      Négocier
-    </>
-  );
-
   return (
     <div className="space-y-5 p-4 sm:p-5">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{client.referenceCode}</p>
-          <h2 className="text-xl leading-tight font-semibold break-words">{name}</h2>
+          <h2 className="text-xl leading-tight font-semibold break-words">
+            <Link href={ROUTES.CLIENT_DETAIL(client._id)} className="underline decoration-1 underline-offset-4 hover:decoration-2" title="Ouvrir la fiche complète">
+              {name}
+            </Link>
+          </h2>
           <p className="mt-0.5 text-sm tabular-nums">{formatPhone(client.phone)}</p>
           {client.phone2 && <p className="text-sm tabular-nums text-muted-foreground">{formatPhone(client.phone2)}</p>}
         </div>
@@ -170,54 +175,35 @@ export function ClientPanel({
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="space-y-2">
         <PhoneActionLink
           phone={client.phone}
           asButton
           variant="default"
-          className={cn(actionClass, "px-2 has-[>svg]:px-2")}
+          className={actionClass}
           followUp={{ clientId: client._id, name }}
         />
-        <Button asChild variant="outline" className={cn(actionClass, "px-2 has-[>svg]:px-2")}>
-          <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
-            <ListPlus />
-            Suivi
-          </Link>
-        </Button>
-        {negotiable.length > 1 ? (
-          // Several demands: say which one the negotiation is for.
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" className={cn(actionClass, "px-2 has-[>svg]:px-2")}>{negotiateLabel}</Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {negotiable.map((demand) => (
-                <DropdownMenuItem key={demand._id} className="min-h-10" onSelect={() => onNegotiate(demand._id)}>
-                  {getDemandTypeLabel(demand.type)} · {describeDemandProperty(demand)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <Button
-            variant="outline"
-            className={cn(actionClass, "px-2 has-[>svg]:px-2")}
-            disabled={negotiable.length === 0}
-            onClick={() => onNegotiate(negotiable[0]._id)}
-          >
-            {negotiateLabel}
-          </Button>
-        )}
-        <ScheduleVisitDialog
-          prefilledClientId={client._id}
-          prefilledClientOption={visitClient}
-          trigger={
-            <Button variant="outline" className={cn(actionClass, "col-span-3")}>
-              <CalendarPlus />
-              Organiser une visite
+        {/* With a demand, the suivi and the visits are in it. */}
+        {demands.length === 0 && (
+          <div className="grid grid-cols-2 gap-2">
+            <Button asChild variant="outline" className={cn(actionClass, "px-2 has-[>svg]:px-2")}>
+              <Link href={`${ROUTES.NEW_FOLLOWUP}?clientId=${client._id}`}>
+                <ListPlus />
+                Suivi
+              </Link>
             </Button>
-          }
-        />
+            <ScheduleVisitDialog
+              prefilledClientId={client._id}
+              prefilledClientOption={visitClient}
+              trigger={
+                <Button variant="outline" className={cn(actionClass, "px-2 has-[>svg]:px-2")}>
+                  <CalendarPlus />
+                  Organiser une visite
+                </Button>
+              }
+            />
+          </div>
+        )}
       </div>
 
       <section className="space-y-2">
@@ -264,6 +250,16 @@ export function ClientPanel({
               <DemandDetails demand={demand} />
             </div>
             {demand.notes && <p className="border-t pt-2 text-[13px] whitespace-pre-wrap">{demand.notes}</p>}
+            {!client.archived && (
+              <DemandActivity
+                client={client}
+                demandId={demand._id}
+                followUps={(activity?.followUps ?? []).filter(isOf(demand._id))}
+                visits={(activity?.visits ?? []).filter(isOf(demand._id))}
+                loading={!activity}
+                onNegotiate={canNegotiate(demand) ? () => onNegotiate(demand._id) : undefined}
+              />
+            )}
           </article>
         ))}
         {adding ? (
@@ -282,6 +278,18 @@ export function ClientPanel({
               Ajouter une demande
             </Button>
           )
+        )}
+        {canEditDemands && (
+          <Button
+            asChild
+            variant="outline"
+            className={cn(actionClass, "border-dashed border-[#a98b70] bg-[#fcfaf7] shadow-none dark:bg-transparent")}
+          >
+            <Link href={`${ROUTES.LISTING_ADD}?proprietaire=${client._id}`}>
+              <Plus />
+              Ajouter un bien
+            </Link>
+          </Button>
         )}
       </section>
 
