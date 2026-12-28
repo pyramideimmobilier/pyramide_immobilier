@@ -451,7 +451,7 @@ export async function generateDocument(
 
     // 7. Process template with docxtemplater
     const zip = new PizZip(templateContent);
-    // The model keeps its own colours; only the values typed into it are printed in black.
+    // The models are in black and white; the values typed into them are printed in black.
     for (const name of Object.keys(zip.files).filter((file) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(file))) {
       zip.file(name, blackenPlaceholders(birthPlaceLabels(zip.file(name)!.asText(), data.clientBirthAbroad === "true" || data.clientBirthAbroad === true)));
     }
