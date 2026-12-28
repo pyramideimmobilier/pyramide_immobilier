@@ -161,29 +161,24 @@ const MODELS: DocumentTemplate[] = [
       field("signDate", "SIGN_DATE", "Le (date)", ".............", { autoDate: true, hidden: true }),
     ],
   },
-  // Keys handed over to the client, or received from them: same frames as the mandates, the Pyramide logo.
+  // Keys handed over to the client, or received from them: a short letter signed by the owner and the manager.
   ...(["remise", "reception"] as const).map((kind): DocumentTemplate => {
     const remise = kind === "remise";
     return {
       id: remise ? "remise-cles" : "reception-cles", name: remise ? "Remise des clés" : "Réception des clés",
       filename: remise ? "REMISE DES CLES.docx" : "RECEPTION DES CLES.docx",
       description: remise ? "Remise des clés d’un bien au client" : "Réception des clés d’un bien remises par le client",
-      category: "keys", icon: "KeyRound", autoNumber: true,
+      category: "keys", icon: "KeyRound", autoNumber: true, sentences: true,
       variables: [
         { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
         { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature et sa localisation" },
-        field("clientLastName", "CLIENT_LASTNAME", "Nom du client", "……………………………….…."),
-        field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
+        field("clientLastName", "CLIENT_LASTNAME", "Nom du propriétaire", "……………………………….…."),
+        field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du propriétaire", "…………...………….……."),
         field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "........................................................"),
         field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
-        field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
-        field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
-        field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
-        field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
         field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
         field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
         field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
-        field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
         field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
         field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "....................................................."),
         field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "....................................................."),
@@ -194,11 +189,11 @@ const MODELS: DocumentTemplate[] = [
       ],
     };
   }),
-  // A payment received from the client (reservation, deposit…): the conditions are printed for the client to read and sign.
+  // A payment received from the client (reservation, deposit…): only the agency signs it, so the client is identified by the name, the identity card and the contact details.
   {
     id: "attestation-versement", name: "Attestation de versement", filename: "ATTESTATION DE VERSEMENT.docx",
     description: "Attestation d’un versement reçu du client (réservation, acompte…)",
-    category: "payment", icon: "Banknote", autoNumber: true,
+    category: "payment", icon: "Banknote", autoNumber: true, sentences: true,
     variables: [
       { key: "clientPick", placeholder: "{{CLIENT_PICK}}", label: "Client", type: "client", required: false, description: "Choisissez le client pour remplir ses informations" },
       { key: "listingPick", placeholder: "{{LISTING_PICK}}", label: "Bien (facultatif)", type: "listing", required: false, description: "Choisissez le bien pour remplir sa nature et sa localisation" },
@@ -206,14 +201,9 @@ const MODELS: DocumentTemplate[] = [
       field("clientFirstName", "CLIENT_FIRSTNAME", "Prénom du client", "…………...………….……."),
       field("clientPhone", "CLIENT_PHONE", "Téléphone du client", "........................................................"),
       field("clientAddress", "CLIENT_ADDRESS", "Adresse du client", "…………………………………………………………………...……"),
-      field("clientBirthDate", "CLIENT_BIRTHDATE", "Date de naissance", "……………………………"),
-      field("clientBirthPlace", "CLIENT_BIRTHPLACE", "Lieu de naissance", "………………………...…………….."),
-      field("clientCommune", "CLIENT_COMMUNE", "Commune", "……………………………"),
-      field("clientWilaya", "CLIENT_WILAYA", "Wilaya", "………………………"),
       field("clientIdNumber", "CLIENT_ID_NUMBER", "N° de la carte d’identité", "………………………….."),
       field("clientIdDate", "CLIENT_ID_DATE", "Carte délivrée le", "……………………………"),
       field("clientIdPlace", "CLIENT_ID_PLACE", "Carte délivrée par", "………………………………."),
-      field("clientQuality", "CLIENT_QUALITY", "Agissant en qualité de", "………………………………………………"),
       field("propertyNature", "PROPERTY_NATURE", "Nature du bien", "..........................................."),
       field("propertyLocation", "PROPERTY_LOCATION", "Localisation du bien", "....................................................."),
       field("propertyDesignation", "PROPERTY_DESIGNATION", "Désignation du bien", "....................................................."),
